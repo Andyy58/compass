@@ -47,7 +47,9 @@ skip or delete a check to get past it; if a rule seems wrong, say so and propose
 ## Working agreements
 
 - **Plan, then build.** Each milestone step gets a plan, `docs/plans/m<N>-step-<n>-<name>.md` (goal, approach,
-  open questions, progress log), that the owner approves before code is written. When the step's check passes,
+  open questions, commit structure, progress log), that the owner approves before code is written. The commit
+  structure orders the step into self-contained commits of about 100–200 lines of logic, each with its contents,
+  size, own check and why the cut falls there. Build one commit at a time; the owner reviews each before the next. When the step's check passes,
   move it to `docs/plans/done/` and tick it in the milestone tracker (`docs/plans/m<N>.md`). Small changes need
   no plan file.
 - **Stop at decisions.** When a choice is not settled by the docs (a schema change, a new dependency, a new rule,
