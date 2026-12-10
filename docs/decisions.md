@@ -1,0 +1,96 @@
+# Decisions
+
+What has been decided and why, dated, newest last. One entry per decision that still stands. When a decision is
+replaced, its entry is rewritten or removed (git keeps the history) so nothing here contradicts the rules. If a
+decision changes a rule, the rule's home (`design.md`, `ARCHITECTURE.md` or `AGENTS.md`) is updated in the same
+change.
+
+Entries dated 2026-12-09 record what was settled in the planning conversations before this repo existed.
+
+## 2026-12-09 — One goal: v1, built in milestones
+
+v1 is "functionally like Cursor's indexing, and it works": indexes automatically, fresh within seconds of edits,
+survives broken code, and adds a type-resolved call/interface graph. It is built as M1 (thin slice) → M2 (ranking)
+→ M3 (incremental) → M4 (daemon) → M5 (agent eval). There is no separate throwaway version: incremental indexing
+depends on schema and ID choices made in M1, so M1 is designed for it from the start.
+
+## 2026-12-09 — Name: compass
+
+Module `github.com/andyy58/compass`, binary `compass`. The working name `ci` was dropped because it reads as
+"continuous integration".
+
+## 2026-12-09 — macOS only for now
+
+Packages are loaded with the default `go list` behaviour on a Mac. If the eval ever runs on Linux, pin
+`GOOS=darwin GOARCH=arm64` so file selection matches.
+
+## 2026-12-09 — Analysis off the shelf, the translation ours
+
+`go/packages` + `go/types` parse and type-check; we don't reimplement them. The adapter from their output to our
+rows (`extract`, `link`) is ours, about a week of work. Not used as the extractor: scip-go (whole-module batch
+runs, no per-package rerun, which conflicts with M3) and gopls (keeps only its own state fresh; internals not
+importable). scip-go is used as a test oracle: diff its definitions and references against ours on real repos.
+SCIP symbol names are not used as IDs (they include a version component).
+
+## 2026-12-09 — Interface calls resolved by CHA
+
+An interface call may reach the method of every type that implements the interface. Over-approximates, never
+misses, needs no `main` and works per package. RTA, VTA and pointer analysis need the whole program and break
+incremental indexing.
+
+## 2026-12-09 — What is a symbol, and its ID
+
+Symbols: top-level funcs, types, vars, consts; methods; interface methods; struct fields. Not: locals, params,
+receivers, anonymous functions, imports. IDs are `<import path>#<Name>`, `#<Type>.<Method>` (no `*`),
+`#<Interface>.<Method>`, `#<Type>.<Field>`. Generics normalised with `Origin()`; multiple `init` per package still
+open (design.md § M1 open decisions).
+
+## 2026-12-09 — M1 facts: symbols, uses, implements
+
+Uses carry `how` ∈ {`call`, `iface_call`, `other`}, with file and line, one row per use; edges with counts are
+derived when the Snapshot loads, not stored. `implements` and `dispatches_to` are computed in a global pass with
+`types.Implements`; empty interfaces are skipped. Calls into the standard library and dependencies are dropped and
+counted. Test files are not indexed in M1 (`Tests: false`).
+
+## 2026-12-09 — Storage: one SQLite file, outside the repo
+
+SQLite is the source of truth, the full-text search engine (FTS5, BM25) and the unit of atomic replacement. Driver
+`modernc.org/sqlite` (pure Go, no cgo), pending a check that its FTS5 works. A full rebuild writes a uniquely
+named temp file and renames it into place. WAL mode. The file lives in `~/Library/Caches/compass/`, not in the
+repo. A schema-version mismatch means rebuild; there are no migrations.
+
+## 2026-12-09 — Repo layout and import rules
+
+Packages and the allowed imports are in ARCHITECTURE.md. `query` returns data and `render` makes text; `render`
+imports `query` (for the types), never the reverse, so the eval scores data and never depends on formatting.
+
+## 2026-12-09 — Deterministic output
+
+All rows are sorted before writing, so the same code gives the same database and the same `store.Dump` text. This
+makes golden tests possible now and turns M3's "incremental == full rebuild" test into a text comparison.
+
+## 2026-12-09 — The harness
+
+Modelled on OpenAI's "harness engineering" write-up, cut down for a repo where the owner decides and reviews every
+step: a short `AGENTS.md` map, `ARCHITECTURE.md`, decisions, plans, references and tech debt in `docs/`,
+per-package `doc.go` contracts, and rules enforced by code with messages that say how to fix them. Left out:
+quality grades, background doc-gardening agents, agent-to-agent review and auto-merge.
+
+There is no `CLAUDE.md`: Claude Code reads `AGENTS.md` directly when none exists (v2.1.277 or later). There are no
+nested per-package agent files either; notes for working in a package go in its `doc.go`, which AGENTS.md tells
+agents to read first.
+
+Checks are our own Go test (`internal/repocheck`) plus `gofmt`, `go vet` and `staticcheck`, all behind
+`make check`. golangci-lint was considered and not used: the custom rules need project-specific messages, and the
+remaining standard checks are covered by vet and staticcheck. staticcheck is pinned as a Go tool in `go.mod`. The
+import table is parsed from ARCHITECTURE.md so the doc and the check cannot disagree.
+
+`make check` runs in the pre-commit hook and in CI (GitHub Actions, macOS). A Claude Code hook formats each Go
+file after it is edited. Library docs come from the Context7 MCP server rather than copies in the repo.
+
+## 2026-12-09 — Workflow
+
+One plan per milestone step in `docs/plans/`, approved before code; steps within a milestone are the right
+granularity for now. One branch and pull request per step. Agents never commit code changes: everything stays
+uncommitted until the owner has reviewed it (the initial harness commit was the exception). Revisit if the
+branch-per-step overhead becomes too much.

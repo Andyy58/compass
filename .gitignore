@@ -1,0 +1,12 @@
+# build output
+/compass
+*.test
+*.out
+
+# local agent settings (the shared ones in .claude/settings.json are committed)
+.claude/settings.local.json
+
+# editors and OS
+.DS_Store
+.vscode/
+.idea/

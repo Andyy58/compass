@@ -1,0 +1,6 @@
+// Package load wraps go/packages. It takes a repo folder and an explicit list of packages and returns them
+// parsed and type-checked, each with a status (ok, type_errors, parse_error, load_failed) and its errors.
+//
+// It never extracts facts or touches storage. Taking an explicit package list lets M3 reload only the
+// packages that changed.
+package load

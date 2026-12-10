@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs the same gate as CI before every commit. Installed by `make setup`.
+exec make check
