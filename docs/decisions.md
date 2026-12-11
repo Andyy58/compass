@@ -94,3 +94,27 @@ One plan per milestone step in `docs/plans/`, approved before code; steps within
 granularity for now. One branch and pull request per step. Agents never commit code changes: everything stays
 uncommitted until the owner has reviewed it (the initial harness commit was the exception). Revisit if the
 branch-per-step overhead becomes too much.
+
+## 2026-12-10 — Step plans include a commit structure
+
+Every step plan has a "Commit structure" section, written and approved before any code: self-contained commits
+of about 100–200 lines of logic (tests and fixtures not counted), each with its contents, rough size, how to check
+it on its own, and why the cut falls there. A subagent builds one commit, the lead agent reviews it against the
+plan and the harness rules, and the owner reviews it before the next starts.
+
+## 2026-12-10 — Loading (M1 step 1)
+
+- The folder given to `compass index` must contain `go.mod`. No `go.work` workspaces or subfolders in M1.
+- `compass index` prints a one-line summary; `-v` adds each package's status, files and errors.
+- `modernc.org/sqlite` is added in step 1 so FTS5 is confirmed before `store` is designed.
+- Packages list `GoFiles` (what people wrote), not `CompiledGoFiles`; cgo is out of scope for M1 (tech-debt.md).
+- Dependencies are loaded as compiled type summaries (no `NeedDeps`); every package of ours is a root, so all of
+  ours are type-checked from source. Loading from source was about 3× slower warm and bypasses the build cache.
+- A package's status says how complete its facts are: `load_failed` (no syntax trees and a list error),
+  `parse_error`, `type_errors`, else `ok`. It never depends on error text. Having syntax trees means the files
+  were found, so the facts exist; `load_failed` is a safety net no real folder reaches on Go 1.26 (whole-repo
+  failures make `packages.Load` itself fail), covered by a unit test. The compiler's block of errors is dropped
+  from display when the package has parse or type errors of its own, and kept when it is the only clue; all
+  other errors show with `-v`. Statuses drive the index summary,
+  warnings on results from incomplete packages and flags on eval tasks; in M3, keep-last-good
+  (`ok`/`type_errors` replace facts; `parse_error`/`load_failed` keep the last good ones and mark them stale).

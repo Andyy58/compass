@@ -5,16 +5,36 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 )
 
 const usage = `usage: compass <command> [flags]
 
-Commands are added as the M1 steps land (see docs/plans/m1.md).
+Commands:
+  index [-v] [dir]   load the Go module at dir (default ".") and report its packages
 `
 
 func main() {
-	fmt.Fprint(os.Stderr, usage)
-	os.Exit(2)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	code := run(ctx, os.Args[1:])
+	stop()
+	os.Exit(code)
+}
+
+// run dispatches to a subcommand and returns the process exit code.
+func run(ctx context.Context, args []string) int {
+	if len(args) == 0 {
+		fmt.Fprint(os.Stderr, usage)
+		return 2
+	}
+	switch args[0] {
+	case "index":
+		return runIndex(ctx, args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "compass: unknown command %q\n\n%s", args[0], usage)
+		return 2
+	}
 }
