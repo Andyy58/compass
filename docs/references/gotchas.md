@@ -20,8 +20,12 @@ to do instead.
 - Space-separated query terms are combined with AND. Build the query ourselves: lowercase, drop stopwords, join
   with OR.
 - `bm25()` returns lower numbers for better matches: sort ascending.
-- `modernc.org/sqlite` is expected to include FTS5; confirm with a `CREATE VIRTUAL TABLE ... USING fts5` test
-  before depending on it.
+- `bm25()` takes one weight per declared column, **`UNINDEXED` columns included**. For
+  `fts5(id UNINDEXED, name_words, doc)`, "name 5×, doc 1×" is `bm25(t, 0.0, 5.0, 1.0)`. Leaving out the slot for
+  `id` silently shifts every weight one column left.
+- `modernc.org/sqlite` has FTS5 and the porter tokenizer built in: no build tag or DSN option
+  (`internal/store/fts5_test.go`).
+- Each new connection to `":memory:"` is a separate, empty database. In tests, `db.SetMaxOpenConns(1)`.
 
 ## MCP
 
