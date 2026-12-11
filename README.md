@@ -1,13 +1,11 @@
-# compass
+# compass (WIP)
 
-Graph-aware code intelligence for Go, served to coding agents over MCP.
+Graph-based codebase context engine for coding agents, served over MCP. Builds a type-resolved symbol graph of
+a Go repository and retrieves over it with BM25 + vector search, re-ranked by Personalized PageRank over the call
+graph. An incremental indexer and background daemon keep it fresh within seconds of edits. Evaluated on SWE-bench
+Go tasks.
 
-compass indexes a Go repository into symbols, uses and interface implementations resolved by the type checker,
-stores them in SQLite, and gives agents tools to find code from a description (`explore`) and follow its
-structure (`callers`, `callees`, `implementations`), including calls through interfaces that text search can't see.
-
-Status: M1 in progress. See [docs/design.md](docs/design.md) for the design and
-[docs/plans/m1.md](docs/plans/m1.md) for progress.
+Design: [docs/design.md](docs/design.md). Progress: [docs/plans/m1.md](docs/plans/m1.md).
 
 ## Development
 
