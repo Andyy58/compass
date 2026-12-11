@@ -1,6 +1,6 @@
 # M1 step 1 — Load
 
-**Status: approved 2026-12-10 (all four decisions as recommended). Building commit by commit.**
+**Status: done 2026-12-10.** Approved with all four decisions as recommended; Decisions 5–8 were added during the build.
 
 ## Goal
 
@@ -86,7 +86,7 @@ example.com/shop: 4 packages (4 ok) in 210ms
 $ compass index -v testdata/broken
 example.com/broken: 8 packages (3 ok, 4 type_errors, 1 parse_error) in 180ms
   badimport      type_errors  badimport/x.go
-      badimport/x.go:4:8: could not import example.com/broken/nope (invalid package name: "")
+      badimport/x.go:5:8: could not import example.com/broken/nope (invalid package name: "")
   cyclea         type_errors  cyclea/a.go
       cyclea/a.go:4:8: could not import example.com/broken/cycleb (import cycle: [...])
       import cycle not allowed: import stack: [...]
@@ -97,6 +97,7 @@ example.com/broken: 8 packages (3 ok, 4 type_errors, 1 parse_error) in 180ms
       mixedpkg/b.go:2:1: package other; expected package mixedpkg
   ok             ok           ok/ok.go
   parseerr       parse_error  parseerr/p.go
+      parseerr/p.go:6:11: expected ';', found 'EOF'
       parseerr/p.go:6:11: expected '}', found 'EOF'
   typeerr        type_errors  typeerr/t.go
       typeerr/t.go:6:9: undefined: Prase
@@ -202,3 +203,9 @@ Extracting anything (steps 2–4), writing SQLite (step 5), where the index live
   must not depend on the machine); a package with no files gets its directory from its import path; a symlink
   test added. Checked that a symlinked repo root needs no special handling: the go command reports paths
   under the folder as given.
+- 2026-12-10: commit 3 built: `indexer.Index` and `compass index [-v] [dir]` (exit 2 on usage errors, 1 on index
+  errors; broken packages are not errors). Step check passed: `-v testdata/shop` lists the 4 packages, all `ok`;
+  `testdata/broken` gives every expected status. Warm timings (built binary): `testdata/shop` 4 packages ~65 ms;
+  this repo 13 packages ~85 ms; `cue` 3 packages ~53 ms (256 ms cold); `golang.org/x/tools` v0.52.0 216
+  packages, 289 ms warm, 6.7 s cold (the go command compiles every package once for its type summaries, then
+  reuses the build cache). `cue` is a 3-package module, so x/tools is the real baseline. Step done.
