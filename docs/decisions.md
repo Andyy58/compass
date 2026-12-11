@@ -118,3 +118,36 @@ plan and the harness rules, and the owner reviews it before the next starts.
   other errors show with `-v`. Statuses drive the index summary,
   warnings on results from incomplete packages and flags on eval tasks; in M3, keep-last-good
   (`ok`/`type_errors` replace facts; `parse_error`/`load_failed` keep the last good ones and mark them stale).
+
+## 2026-12-11 — Symbol rows (M1 step 2)
+
+- Signatures are the declaration as written, minus its body; types show only their header, since fields have
+  rows of their own. They are for an agent to read, so plain beats fully qualified.
+- Doc is the comment directly above; fields also take their end-of-line comment.
+- Hash: SHA-256 of the declaration's source including its doc comment, first 16 hex characters.
+- `init` functions: `<pkg>#init@<file>`, then `#2`, `#3` in the same file. Unique, deterministic and readable,
+  not stable; safe because nothing references an `init` (design.md § Symbols). Hashing the body was rejected.
+- Named types that are neither struct nor interface (including aliases) get kind `type`.
+- Method lists for the implements pass are left to step 4.
+- Extraction runs in parallel (`errgroup`, one goroutine per CPU); `extract` is pure, and `-race` checks it.
+
+## 2026-12-11 — Direction for the implements pass (M1 step 4, M3)
+
+Storing method sets is where this ends up; step 4's measurements decide when to switch, not whether.
+
+- **What implements needs:** each interface's full method set (embedded interfaces included); each type's full
+  method set for both `T` and `*T`, including methods promoted from embedded types, which may live in other
+  packages; signatures fully resolved so they compare across packages (`auth`'s `(*Token, error)` equals `db`'s
+  `(*auth.Token, error)`). No bodies.
+- **What can flip a pair:** an interface's methods change; a type's methods change; an embedded type's methods
+  change while the type's own package is untouched; types or interfaces are added or deleted.
+- **Options.** A: `types.Implements` on the loaded packages (M1). B: store full method sets with comparable
+  signature fingerprints, computed with go/types at extract time; staleness through embedding relies on M3's
+  exported-API-hash cutoff re-extracting importers. C: on each M3 update, load every package's type summaries in
+  one `packages.Load` call and use `types.Implements`. Types from separate `Load` calls cannot be mixed, so
+  keeping old packages in memory and reloading only the changed ones is ruled out.
+- **Evidence:** gopls moved from C-like to B-like, with a method-set index whose signatures are reduced to
+  comparable fingerprints; generics are over-matched, then confirmed by the type checker. We can't import it,
+  but we can follow its design.
+- **Step 4's plan:** use A (or C) in M1; measure C's summaries-only load on a large repo; test B against
+  `types.Implements` as the oracle.

@@ -98,6 +98,11 @@ Locals are excluded because nothing outside their function can refer to them; th
 <import path>#<Type>.<Field>         example.com/shop/auth#Token.Expires    (can't clash: Go forbids same-named field + method)
 ```
 
+`init` functions are the one exception to stable IDs: `<import path>#init@<file>`, then `#2`, `#3` for more in
+the same file, so an `init`'s ID may change on an unrelated edit to its file. That is safe because nothing can
+call or reference an `init`: no other package's rows hold its ID, and its own uses are rewritten with its
+package. M3 must not assume every ID is stable across edits.
+
 `shop` has **20 symbols**: 15 functions/methods/types/vars/interface methods + 5 fields (`Token.UserID`, `Token.Expires`, `MemStore.tokens`, `DBStore.rows`, `Server.Store`).
 
 **Symbol row** (plain values only):
@@ -105,7 +110,7 @@ Locals are excluded because nothing outside their function can refer to them; th
 | Field | Example |
 |---|---|
 | id | `example.com/shop/auth#Token.Valid` |
-| kind | func / method / struct / interface / iface_method / field / var / const |
+| kind | func / method / struct / interface / type / iface_method / field / var / const (`type`: other named types and aliases) |
 | name | `Valid` |
 | parent | `example.com/shop/auth#Token` (fields, methods, interface methods) |
 | pkg | `example.com/shop/auth` |
@@ -199,7 +204,7 @@ for each top-level declaration:
     var / const block     → one row per name declared
 ```
 
-Name, lines and doc are read off the declaration node; the ID and signature use the `Defs` lookup (package path, receiver type). Also record each type's method list (needed by Step 4).
+Name, lines and doc are read off the declaration node; the ID and signature use the `Defs` lookup (package path, receiver type). Each type's method list is left to Step 4 (decisions.md, 2026-12-11).
 
 **Check:** `shop` gives the 20 symbols above.
 
@@ -260,7 +265,7 @@ for each interface I (skip if it requires no methods):
                 row: I.M dispatches_to T.M
 ```
 
-`types.Implements` computes the answer on request (a method-list comparison, not a table read). Cost is types × interfaces; if needed, prefilter on matching method names. These rows are global (`owner_pkg = ''`).
+`types.Implements` computes the answer on request (a method-list comparison, not a table read). It needs full method sets: embedded interfaces, both `T` and `*T`, methods promoted from embedded types in other packages, and signatures resolved across packages. In M3 the plan is to store these method sets with comparable fingerprints (decisions.md, 2026-12-11), with `types.Implements` as the test oracle. Cost is types × interfaces; if needed, prefilter on matching method names. These rows are global (`owner_pkg = ''`).
 
 **Check:** 2 implements rows (`MemStore`, `DBStore` → `Store`) and 2 dispatch rows (`Store.Get` → `MemStore.Get`, `DBStore.Get`).
 
@@ -357,7 +362,7 @@ write per-task rows + averages + config hash
 
 - Index test files in v1? (M1: `Tests: false`; schema has `is_test`.)
 - "Find references" as a 7th tool or an option on `symbol`?
-- Store method sets (`method_sets` table) so Step 4 can rerun from the database (matters in M3).
+- Store method sets (`method_sets` table) so Step 4 can rerun from the database. Direction settled (decisions.md, 2026-12-11): storing them is where this ends up; Step 4 uses `types.Implements` on loaded packages in M1, measures a summaries-only reload on a large repo, and later stored method sets are tested against `types.Implements`.
 - Hub interfaces: skip empty interfaces (decided); whether stdlib interfaces like `fmt.Stringer` count.
 - External callees: drop and count (M1) vs stub nodes later.
 - Token budgets and exact output format per tool.
