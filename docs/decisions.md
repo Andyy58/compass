@@ -109,4 +109,12 @@ plan and the harness rules, and the owner reviews it before the next starts.
 - `modernc.org/sqlite` is added in step 1 so FTS5 is confirmed before `store` is designed.
 - Packages list `GoFiles` (what people wrote), not `CompiledGoFiles`; cgo is out of scope for M1 (tech-debt.md).
 - Dependencies are loaded as compiled type summaries (no `NeedDeps`); every package of ours is a root, so all of
-  ours are type-checked from source. Status is the worst error kind present: load failure, parse, type, else ok.
+  ours are type-checked from source. Loading from source was about 3× slower warm and bypasses the build cache.
+- A package's status says how complete its facts are: `load_failed` (no syntax trees and a list error),
+  `parse_error`, `type_errors`, else `ok`. It never depends on error text. Having syntax trees means the files
+  were found, so the facts exist; `load_failed` is a safety net no real folder reaches on Go 1.26 (whole-repo
+  failures make `packages.Load` itself fail), covered by a unit test. The compiler's block of errors is dropped
+  from display when the package has parse or type errors of its own, and kept when it is the only clue; all
+  other errors show with `-v`. Statuses drive the index summary,
+  warnings on results from incomplete packages and flags on eval tasks; in M3, keep-last-good
+  (`ok`/`type_errors` replace facts; `parse_error`/`load_failed` keep the last good ones and mark them stale).

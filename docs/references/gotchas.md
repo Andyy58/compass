@@ -10,6 +10,11 @@ to do instead.
   `TypesInfo.Selections`; its receiver type says whether it is an interface call.
 - Analyzer objects (`types.Object`) are new on every load. Never keep one as an identity; build the string ID.
 - Methods with pointer receivers belong to `*T`, not `T`. Check `types.Implements` with both.
+- Without `NeedDeps`, `go list -export` compiles every package, and the compiler re-reports our own parse and
+  type errors as unpositioned `ListError`s beginning `# <pkgpath>`. Don't treat a `ListError` as "failed to
+  load" when the package has syntax trees; status rules are in `internal/load`.
+- A missing import puts its "not found" `ListError` on the placeholder package in `pkg.Imports`, not on the
+  importer, which gets only a `TypeError` ("could not import ...").
 - Broken code leaves holes: a name with no `Uses` entry is skipped, not an error. Errors in one package spread to
   its importers.
 
