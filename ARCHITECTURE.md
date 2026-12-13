@@ -108,7 +108,7 @@ Snapshot. One shared daemon per repo is M4.
 | Layer | What | Where |
 |---|---|---|
 | Unit | Small pure functions: identifier splitting, query building, diff → gold labels | next to the code |
-| Golden | Index `testdata/shop`, `store.Dump` it, compare with the checked-in `.golden` file; `-update` rewrites it | `internal/indexer` |
+| Golden | Render a package's output as text and compare with a checked-in `.golden` file under `testdata/` (from step 5: the whole index via `store.Dump`); `make golden` (`UPDATE_GOLDEN=1`) rewrites them, and the diff is reviewed | the package that produces the output |
 | Repo rules | Layers, stdout, doc.go, file size, docs links | `internal/repocheck` |
 | Real repos | Index real Go repos; nothing panics, statuses look sane; later, compare with scip-go's output | `internal/eval` |
 

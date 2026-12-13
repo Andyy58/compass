@@ -67,6 +67,28 @@ func TestLoadShopResolvesAcrossPackages(t *testing.T) {
 	t.Fatal("no use of Parse in api's TypesInfo.Uses; steps 3-4 rely on uses resolving across packages")
 }
 
+// TestLoadShopSources checks that each syntax tree comes with the bytes it was parsed from, named relative to
+// the root, in Syntax order (which follows CompiledGoFiles).
+func TestLoadShopSources(t *testing.T) {
+	res, err := Load(context.Background(), "../../testdata/shop", []string{"./..."})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	auth := find(res, "example.com/shop/auth")
+	if auth == nil {
+		t.Fatalf("package auth not loaded; got %v", paths(res))
+	}
+	if len(auth.Sources) != 2 || len(auth.Pkg.CompiledGoFiles) != 2 {
+		t.Fatalf("auth: %d sources, %d compiled files; want 2 of each", len(auth.Sources), len(auth.Pkg.CompiledGoFiles))
+	}
+	for i, src := range auth.Sources {
+		want := relPath(res.Root, auth.Pkg.CompiledGoFiles[i])
+		if src.File != want || len(src.Text) == 0 {
+			t.Errorf("source %d = %q with %d bytes; want %q with its text", i, src.File, len(src.Text), want)
+		}
+	}
+}
+
 func TestLoadBroken(t *testing.T) {
 	res, err := Load(context.Background(), "../../testdata/broken", []string{"./..."})
 	if err != nil {

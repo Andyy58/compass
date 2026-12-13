@@ -99,12 +99,13 @@ moves from `indexer` to `./internal/...` so every package's goldens update with 
    - Types: the header only, `type Token struct` / `type Store interface` / `type ID string`, because the full
      body would duplicate the field rows.
    - Vars and consts: `var ErrMalformed error`, with the type worked out by go/types (the initializer is body,
-     not signature).
+     not signature). A const also shows its value, `const Warn Level = 3` (owner, 2026-12-12: the value is
+     what an agent wants from a const).
 
    Whitespace inside is collapsed to single spaces. The alternative is go/types' own printing
    (`func Parse(s string) (*example.com/shop/auth.Token, error)`): fully resolved, but long and unlike the code
    the agent will read. Recommendation: as written.
-2. **Doc: the comment directly above; for fields, also the comment at the end of the line.**
+2. **Doc: the comment directly above; for fields, vars and consts, also the comment at the end of the line.**
    `Expires int64 // unix seconds` gets doc `unix seconds`. In a grouped `var (...)`, a name with no comment of
    its own takes the group's comment only if the group declares one name. Recommendation: yes.
 3. **Hash: SHA-256 of the declaration's source including its doc comment, first 16 hex characters.**

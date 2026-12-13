@@ -1,0 +1,132 @@
+example.com/shop/api#Server
+  kind struct
+  at   api/handler.go:10-12
+  sig  type Server struct
+  doc  Server answers login requests.
+  hash 728c767b42740276
+
+example.com/shop/api#Server.HandleLogin
+  kind method  parent example.com/shop/api#Server
+  at   api/handler.go:15-28
+  sig  func (s *Server) HandleLogin(raw string) (string, error)
+  doc  HandleLogin checks a raw token and returns the stored user ID.
+  hash 90a99bbd6d4f8ae7
+
+example.com/shop/api#Server.Store
+  kind field  parent example.com/shop/api#Server
+  at   api/handler.go:11-11
+  sig  Store auth.Store
+  hash 8c7906de9b6e81a6
+
+example.com/shop/auth#ErrMalformed
+  kind var
+  at   auth/token.go:17-17
+  sig  var ErrMalformed error
+  doc  ErrMalformed is returned for badly formed token strings.
+  hash 640d83f806c3a1b5
+
+example.com/shop/auth#ErrNotFound
+  kind var
+  at   auth/token.go:20-20
+  sig  var ErrNotFound error
+  doc  ErrNotFound is returned when a token is not stored.
+  hash 50312bfb66af1b30
+
+example.com/shop/auth#MemStore
+  kind struct
+  at   auth/store.go:9-11
+  sig  type MemStore struct
+  doc  MemStore is an in-memory Store, used in tests and demos.
+  hash bd0f6216f4442d51
+
+example.com/shop/auth#MemStore.Get
+  kind method  parent example.com/shop/auth#MemStore
+  at   auth/store.go:13-19
+  sig  func (m *MemStore) Get(id string) (*Token, error)
+  hash 156f35cbc56a1f56
+
+example.com/shop/auth#MemStore.tokens
+  kind field  parent example.com/shop/auth#MemStore
+  at   auth/store.go:10-10
+  sig  tokens map[string]*Token
+  hash 8e75f4f1fb92a1d0
+
+example.com/shop/auth#Parse
+  kind func
+  at   auth/token.go:23-33
+  sig  func Parse(s string) (*Token, error)
+  doc  Parse turns "user:expiry" into a Token.
+  hash 58ab4ea29c8b363b
+
+example.com/shop/auth#Store
+  kind interface
+  at   auth/store.go:4-6
+  sig  type Store interface
+  doc  Store looks up tokens by user ID.
+  hash 9971c76d1a6e4dc5
+
+example.com/shop/auth#Store.Get
+  kind iface_method  parent example.com/shop/auth#Store
+  at   auth/store.go:5-5
+  sig  Get(id string) (*Token, error)
+  hash d9143491dbffb7d2
+
+example.com/shop/auth#Token
+  kind struct
+  at   auth/token.go:11-14
+  sig  type Token struct
+  doc  Token is a parsed login token.
+  hash 0c9e9330544d89b6
+
+example.com/shop/auth#Token.Expires
+  kind field  parent example.com/shop/auth#Token
+  at   auth/token.go:13-13
+  sig  Expires int64
+  doc  unix seconds
+  hash 1f27e331b02d5050
+
+example.com/shop/auth#Token.UserID
+  kind field  parent example.com/shop/auth#Token
+  at   auth/token.go:12-12
+  sig  UserID string
+  hash 739bebce726311c9
+
+example.com/shop/auth#Token.Valid
+  kind method  parent example.com/shop/auth#Token
+  at   auth/token.go:36-38
+  sig  func (t *Token) Valid(now int64) bool
+  doc  Valid reports whether the token has not expired.
+  hash 51e9872dbb881bd0
+
+example.com/shop/cmd/server#main
+  kind func
+  at   cmd/server/main.go:10-14
+  sig  func main()
+  hash 78556db464450acd
+
+example.com/shop/db#DBStore
+  kind struct
+  at   db/store.go:6-8
+  sig  type DBStore struct
+  doc  DBStore keeps tokens in a database table.
+  hash 39adbeb78a695f20
+
+example.com/shop/db#DBStore.Get
+  kind method  parent example.com/shop/db#DBStore
+  at   db/store.go:12-18
+  sig  func (d *DBStore) Get(id string) (*auth.Token, error)
+  hash 59166e9b84651fd1
+
+example.com/shop/db#DBStore.rows
+  kind field  parent example.com/shop/db#DBStore
+  at   db/store.go:7-7
+  sig  rows map[string]*auth.Token
+  doc  stand-in for a real database
+  hash f4c645b8579971e3
+
+example.com/shop/db#New
+  kind func
+  at   db/store.go:10-10
+  sig  func New() *DBStore
+  hash c1472b33395cd47d
+

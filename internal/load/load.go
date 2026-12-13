@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
@@ -41,7 +45,17 @@ type Package struct {
 	Status Status   // how complete its facts are
 	Errors []string // "<file:line:col>: <msg>", paths relative to Root, sorted and de-duplicated
 
+	// Sources holds the bytes each syntax tree was parsed from, index for index with Pkg.Syntax, so extract
+	// can read declarations' text without I/O.
+	Sources []Source
+
 	Pkg *packages.Package // the analyzer's output for later steps; never stored, never leaves extract/link
+}
+
+// Source is the exact text one syntax file was parsed from.
+type Source struct {
+	File string // relative to Root, forward slashes (absolute if outside Root, e.g. cgo output)
+	Text []byte // nil if the bytes were not captured
 }
 
 const loadMode = packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
@@ -58,7 +72,8 @@ func Load(ctx context.Context, dir string, patterns []string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	cfg := &packages.Config{Mode: loadMode, Context: ctx, Dir: root, Tests: false}
+	srcs := &sources{byFile: map[string][]byte{}}
+	cfg := &packages.Config{Mode: loadMode, Context: ctx, Dir: root, Tests: false, ParseFile: srcs.parse}
 	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
 		return Result{}, fmt.Errorf("load %s: %w", root, err)
@@ -66,7 +81,7 @@ func Load(ctx context.Context, dir string, patterns []string) (Result, error) {
 	res := Result{Module: module, Root: root}
 	for _, p := range pkgs {
 		if inModule(p, module) {
-			res.Packages = append(res.Packages, convert(p, root, module))
+			res.Packages = append(res.Packages, convert(p, root, module, srcs))
 		}
 	}
 	slices.SortFunc(res.Packages, func(a, b Package) int { return strings.Compare(a.Path, b.Path) })
@@ -99,21 +114,56 @@ func inModule(p *packages.Package, module string) bool {
 }
 
 // convert builds a Package from the analyzer's package, with paths made relative to root.
-func convert(p *packages.Package, root, module string) Package {
+func convert(p *packages.Package, root, module string, srcs *sources) Package {
 	files := make([]string, 0, len(p.GoFiles))
 	for _, f := range p.GoFiles {
 		files = append(files, relPath(root, f))
 	}
 	slices.Sort(files)
 	return Package{
-		Path:   p.PkgPath,
-		Name:   p.Name,
-		Dir:    packageDir(p, root, module),
-		Files:  files,
-		Status: statusOf(p),
-		Errors: renderErrors(withoutCompilerEcho(p), root),
-		Pkg:    p,
+		Path:    p.PkgPath,
+		Name:    p.Name,
+		Dir:     packageDir(p, root, module),
+		Files:   files,
+		Status:  statusOf(p),
+		Errors:  renderErrors(withoutCompilerEcho(p), root),
+		Sources: srcs.forSyntax(p, root),
+		Pkg:     p,
 	}
+}
+
+// sources records the bytes go/packages parses, keyed by the file name it passes (absolute).
+type sources struct {
+	mu     sync.Mutex
+	byFile map[string][]byte
+}
+
+// parse is a packages.Config.ParseFile that keeps src. It parses exactly as go/packages does by default
+// (golang.org/x/tools/go/packages, newLoader). go/packages calls it from several goroutines at once.
+func (s *sources) parse(fset *token.FileSet, filename string, src []byte) (*ast.File, error) {
+	s.mu.Lock()
+	s.byFile[filename] = src
+	s.mu.Unlock()
+	const mode = parser.AllErrors | parser.ParseComments
+	return parser.ParseFile(fset, filename, src, mode)
+}
+
+// forSyntax returns p's sources aligned with p.Syntax, named by the file each tree records.
+func (s *sources) forSyntax(p *packages.Package, root string) []Source {
+	if len(p.Syntax) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Source, len(p.Syntax))
+	for i, f := range p.Syntax {
+		tf := p.Fset.File(f.Pos())
+		if tf == nil {
+			continue
+		}
+		out[i] = Source{File: relPath(root, tf.Name()), Text: s.byFile[tf.Name()]}
+	}
+	return out
 }
 
 // packageDir returns p's directory relative to root, taken from its files, or from its import path when it

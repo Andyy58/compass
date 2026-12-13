@@ -122,8 +122,10 @@ plan and the harness rules, and the owner reviews it before the next starts.
 ## 2026-12-11 — Symbol rows (M1 step 2)
 
 - Signatures are the declaration as written, minus its body; types show only their header, since fields have
-  rows of their own. They are for an agent to read, so plain beats fully qualified.
-- Doc is the comment directly above; fields also take their end-of-line comment.
+  rows of their own. They are for an agent to read, so plain beats fully qualified. A const's signature also
+  shows its value, worked out by go/types (`const Warn Level = 3`); added 2026-12-12.
+- Doc is the comment directly above; fields, vars and consts also take their end-of-line comment (vars and
+  consts added 2026-12-12, so `Debug Level = iota // most detail` keeps its note).
 - Hash: SHA-256 of the declaration's source including its doc comment, first 16 hex characters.
 - `init` functions: `<pkg>#init@<file>`, then `#2`, `#3` in the same file. Unique, deterministic and readable,
   not stable; safe because nothing references an `init` (design.md § Symbols). Hashing the body was rejected.
