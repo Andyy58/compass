@@ -13,6 +13,17 @@ func TestIndexShop(t *testing.T) {
 	if got := len(res.Load.Packages); got != 4 {
 		t.Errorf("got %d packages, want 4", got)
 	}
+	if len(res.Facts) != len(res.Load.Packages) {
+		t.Fatalf("got %d facts for %d packages", len(res.Facts), len(res.Load.Packages))
+	}
+	for i, f := range res.Facts {
+		if f.Package != res.Load.Packages[i].Path {
+			t.Errorf("facts[%d] is %s, want %s", i, f.Package, res.Load.Packages[i].Path)
+		}
+	}
+	if got := res.Symbols(); got != 20 {
+		t.Errorf("got %d symbols, want 20 (docs/design.md § Step 2)", got)
+	}
 	if res.Elapsed <= 0 {
 		t.Errorf("Elapsed = %v, want > 0", res.Elapsed)
 	}

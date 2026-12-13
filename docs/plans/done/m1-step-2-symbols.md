@@ -149,3 +149,10 @@ documents (step 7); test files (`Tests: false`).
 
 - 2026-12-10: plan drafted.
 - 2026-12-11: approved. Signatures as written (less is more for the agent reading them).
+- 2026-12-11: commit 1 (IDs) done.
+- 2026-12-12: commit 2 (the walk, `testdata/kinds`, goldens) done. Owner added: vars and consts take their
+  end-of-line comment as doc, and a const's signature shows its value.
+- 2026-12-12: commit 3 done. Check: `compass index testdata/shop` → `4 packages (4 ok), 20 symbols`. This repo:
+  13 packages, 122 symbols in 81 ms. `testdata/broken`: 9 symbols, no crash on parse or type errors.
+  x/tools v0.52.0: 216 packages, 9,428 symbols in 287 ms warm (load alone was 289 ms in step 1). Extraction
+  alone is 9–10 ms sequential, 2–4 ms parallel on 18 CPUs, so loading is the whole cost for now. Step done.

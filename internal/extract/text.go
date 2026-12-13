@@ -50,7 +50,7 @@ func (s srcFile) lines(from, to token.Pos) (int, int) {
 }
 
 // hash returns the first 16 hex characters of the SHA-256 of the source from from to to
-// (docs/plans/m1-step-2-symbols.md, decision 3).
+// (docs/decisions.md, 2026-12-11 Symbol rows).
 func (s srcFile) hash(from, to token.Pos) string {
 	sum := sha256.Sum256(s.slice(from, to))
 	return hex.EncodeToString(sum[:])[:16]
