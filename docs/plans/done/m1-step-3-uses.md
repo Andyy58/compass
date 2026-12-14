@@ -1,6 +1,6 @@
 # M1 step 3 — Uses and body words
 
-**Status: approved 2026-12-13; commit 1 committed, commit 2 (body words) built and awaiting review.**
+**Status: done 2026-12-13.**
 
 ## Goal
 
@@ -149,6 +149,12 @@ reuses the splitter); finer `how` roles (read/write/type mention, deferred by th
 
 ## Log
 
+- 2026-12-13: commit 3 built; step done. `compass index testdata/shop` prints `example.com/shop: 4 packages (4 ok),
+  20 symbols, 32 uses (7 external dropped)`, and the HandleLogin test passes. x/tools v0.52.0: 9,428 symbols,
+  57,579 uses (27,001 external dropped) in ~315 ms warm (step 2: 287 ms). Extraction alone went from 2–4 ms to
+  24–30 ms in parallel; loading still dominates. This repo: 158 symbols, 447 uses.
+- 2026-12-13: commit 2 reviewed (Codex, gpt-6.3-astra): unresolved names tested in body words, the splitter
+  rule recorded in decisions.md, docs brought up to date.
 - 2026-12-13: commit 2 (body words) built. Literals and comments are also split on case changes (one splitter
   for everything), a small widening of the rule above.
 - 2026-12-13: commit 1 (uses) built: HandleLogin check passes; goldens renamed to `*.facts.golden`.

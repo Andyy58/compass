@@ -47,13 +47,13 @@ func runIndex(ctx context.Context, args []string) int {
 	return 0
 }
 
-// writeSummary writes one line: the module, its package count by status, its symbol count, and the elapsed
-// time.
+// writeSummary writes one line: the module, its package count by status, its symbol and use counts (with the
+// uses outside the module dropped), and the elapsed time.
 func writeSummary(w io.Writer, res indexer.Result) {
 	pkgs := res.Load.Packages
 	elapsed := res.Elapsed.Round(time.Millisecond)
 	if len(pkgs) == 0 {
-		fmt.Fprintf(w, "%s: 0 packages, 0 symbols in %s\n", res.Load.Module, elapsed)
+		fmt.Fprintf(w, "%s: 0 packages, 0 symbols, 0 uses in %s\n", res.Load.Module, elapsed)
 		return
 	}
 	count := make(map[load.Status]int)
@@ -66,8 +66,9 @@ func writeSummary(w io.Writer, res indexer.Result) {
 			parts = append(parts, fmt.Sprintf("%d %s", count[s], s))
 		}
 	}
-	fmt.Fprintf(w, "%s: %d packages (%s), %d symbols in %s\n", res.Load.Module, len(pkgs), strings.Join(parts, ", "),
-		res.Symbols(), elapsed)
+	kept, external := res.Uses()
+	fmt.Fprintf(w, "%s: %d packages (%s), %d symbols, %d uses (%d external dropped) in %s\n", res.Load.Module,
+		len(pkgs), strings.Join(parts, ", "), res.Symbols(), kept, external, elapsed)
 }
 
 // writePackages writes one aligned line per package (dir, status, files), each followed by its errors

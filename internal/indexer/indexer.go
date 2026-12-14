@@ -18,8 +18,8 @@ type Options struct {
 	Patterns []string // package patterns; nil or empty means "./..."
 }
 
-// Result is what an index run produced: the loaded packages and their facts. Steps 3–5 add uses, implements
-// and the written index.
+// Result is what an index run produced: the loaded packages and their facts. Steps 4–5 add implements and
+// the written index.
 type Result struct {
 	Load    load.Result          // the packages loaded, each with its status
 	Facts   []model.PackageFacts // index for index with Load.Packages
@@ -33,6 +33,16 @@ func (r Result) Symbols() int {
 		n += len(f.Symbols)
 	}
 	return n
+}
+
+// Uses returns the number of use rows across all packages, and the number of uses of symbols outside the
+// module, which were dropped.
+func (r Result) Uses() (kept, external int) {
+	for _, f := range r.Facts {
+		kept += len(f.Uses)
+		external += f.ExternalUses
+	}
+	return kept, external
 }
 
 // Index runs the pipeline over the module at opts.Dir: load, then extract every package in parallel. Link and

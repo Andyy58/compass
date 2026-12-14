@@ -24,6 +24,9 @@ func TestIndexShop(t *testing.T) {
 	if got := res.Symbols(); got != 20 {
 		t.Errorf("got %d symbols, want 20 (docs/design.md § Step 2)", got)
 	}
+	if kept, external := res.Uses(); kept != 32 || external != 7 {
+		t.Errorf("got %d uses (%d external dropped), want 32 (7)", kept, external)
+	}
 	if res.Elapsed <= 0 {
 		t.Errorf("Elapsed = %v, want > 0", res.Elapsed)
 	}
