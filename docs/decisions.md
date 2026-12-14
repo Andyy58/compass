@@ -35,7 +35,8 @@ SCIP symbol names are not used as IDs (they include a version component).
 ## 2026-12-09 — Interface calls resolved by CHA
 
 An interface call may reach the method of every type that implements the interface. Over-approximates, never
-misses, needs no `main` and works per package. RTA, VTA and pointer analysis need the whole program and break
+misses within what it covers (M1 leaves out generic interfaces and generic types that implement only once
+instantiated: docs/tech-debt.md), needs no `main` and works per package. RTA, VTA and pointer analysis need the whole program and break
 incremental indexing.
 
 ## 2026-12-09 — What is a symbol, and its ID
@@ -163,6 +164,12 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   of a `uint64`, and a method set's mask is the OR of its bits. "Could T implement I" is then a subset check
   (`I_mask & T_mask == I_mask`) followed by an exact fingerprint comparison. Its design notes (go.dev/cl/452060)
   say one 64-bit mask is already effective. `types.Implements` stays the test oracle.
+- **Measured in step 4** (2026-12-13, x/tools v0.52.0, 216 packages, warm): option A's pass takes 2.6 ms
+  (50 interfaces, 796 types; the method-Id index cuts 39,800 pairs to 341 candidates). Option C's load of type
+  summaries only (`NeedName|NeedTypes`) takes 240–270 ms against 285 ms for the full load, since `go list
+  -export` dominates both, and gives 688 rows instead of 1,020: each package's export data brings its own copies
+  of the types it imports, so matches across packages are missed. C is neither cheap nor complete as written;
+  M3 should go to B.
 
 ## 2026-12-13 — Uses and body words (M1 step 3)
 
@@ -197,8 +204,9 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   Generic types are kept. Interfaces from outside the module are left out: calls to them are dropped in step 3,
   so their dispatch rows would join nothing.
 - A dispatch row starts from the interface method object's ID (the interface that declares the method, as
-  calls resolve in step 3) and ends at the method that runs, promoted or not. A struct that embeds an interface
-  implements it but gets no dispatch row (the target is abstract). Targets outside the module are dropped and
+  calls resolve in step 3) and ends at the method that runs, promoted or not. A method whose target is itself an
+  interface method (it comes from an interface the struct embeds) gets no dispatch row; the struct's own methods
+  still do. Targets outside the module are dropped and
   counted. Rows are de-duplicated.
 - No flag for "only `*T` implements". One row type, `model.Implements{Rel, From, To}`, for both kinds.
 - Candidates come from a method-name index built from the start, as in x/tools' CHA

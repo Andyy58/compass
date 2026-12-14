@@ -205,7 +205,7 @@ for each top-level declaration:
     var / const block     → one row per name declared
 ```
 
-Name, lines and doc are read off the declaration node (fields, vars and consts also take their end-of-line comment as doc, and a const's signature shows its value: decisions.md, 2026-12-11); the ID and signature use the `Defs` lookup (package path, receiver type). Each type's method list is left to Step 4 (decisions.md, 2026-12-11).
+Name, lines and doc are read off the declaration node (fields, vars and consts also take their end-of-line comment as doc, and a const's signature shows its value: decisions.md, 2026-12-11); the ID and signature use the `Defs` lookup (package path, receiver type). Method sets are not stored: Step 4 computes them in memory from the loaded packages, and M3 stores them (decisions.md, 2026-12-11).
 
 **Check:** `shop` gives the 20 symbols above.
 
@@ -372,7 +372,7 @@ write per-task rows + averages + config hash
 
 - Index test files in v1? (M1: `Tests: false`; schema has `is_test`.)
 - "Find references" as a 7th tool or an option on `symbol`?
-- Store method sets (`method_sets` table) so Step 4 can rerun from the database. Direction settled (decisions.md, 2026-12-11): storing them is where this ends up; Step 4 uses `types.Implements` on loaded packages in M1, measures a summaries-only reload on a large repo, and later stored method sets are tested against `types.Implements`.
+- Store method sets (`method_sets` table) so Step 4 can rerun from the database. Direction settled (decisions.md, 2026-12-11): storing them is where this ends up; Step 4 uses `types.Implements` on loaded packages in M1. The summaries-only reload was measured in step 4 and is barely faster than a full load and misses cross-package matches, so M3 stores method sets (gopls-style fingerprints and bit masks), tested against `types.Implements`.
 - Hub interfaces: skip empty interfaces (decided); stdlib interfaces like `fmt.Stringer` don't count in M1
   (decided 2026-12-13: only module interfaces).
 - External callees: drop and count (M1) vs stub nodes later.

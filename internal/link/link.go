@@ -15,10 +15,14 @@ import (
 // interfaces, and which concrete method each interface method can dispatch to. Rows are de-duplicated and
 // sorted by Rel, From, To. inModule reports whether an import path is a package of the module
 // (load.Result.InModule); rows with an end outside it are dropped and counted in external. Packages without
-// type information are skipped.
+// type information are skipped. pkgs must come from one full load: types.Implements compares type identities,
+// and packages typed from export data or in separate loads hold different copies of shared types, so matches
+// across packages are missed (measured in decisions.md, 2026-12-11).
 //
 // Interfaces with no methods, constraint interfaces and generic interfaces are skipped, as are aliases
-// (decisions.md, 2026-12-13 Implements and dispatch).
+// (decisions.md, 2026-12-13 Implements and dispatch). In broken code, so are interfaces whose methods name an
+// undefined type, types that embed a growing instance of themselves, and pairs whose signatures differ although
+// types.Implements accepts them (docs/references/gotchas.md).
 func Implements(pkgs []load.Package, inModule func(pkgPath string) bool) (rows []model.Implements, external int) {
 	ifaces, concrete := collect(pkgs)
 	idx := newMethodIndex(concrete)
@@ -42,8 +46,14 @@ func Implements(pkgs []load.Package, inModule func(pkgPath string) bool) (rows [
 			continue
 		}
 		for _, t := range idx.candidates(it) {
+			if !hasAll(idx.sets[t], it) {
+				continue // the index found one of the interface's methods; this type lacks another
+			}
 			if !types.Implements(t.Type(), it) && !types.Implements(types.NewPointer(t.Type()), it) {
 				continue
+			}
+			if !idx.signaturesMatch(t, it) {
+				continue // accepted only because t embeds an undefined type (gotchas.md)
 			}
 			typeID, ok := ids.Of(t)
 			if !ok {
@@ -54,7 +64,7 @@ func Implements(pkgs []load.Package, inModule func(pkgPath string) bool) (rows [
 				m := it.Method(i) // the method as declared, on an embedded interface if it came from one
 				target, ok := idx.runs(t, m)
 				if !ok {
-					continue // T embeds the interface: what runs is not known here
+					continue // the method comes from an interface T embeds: what runs is not known here
 				}
 				from, okFrom := ids.Of(m)
 				to, okTo := ids.Of(target)
@@ -91,7 +101,7 @@ func collect(pkgs []load.Package) (ifaces, concrete []*types.TypeName) {
 			case *types.Interface:
 				// Every type implements an empty interface; a constraint (~int | ~float64) is not a method set; a
 				// generic interface matches nothing until instantiated (docs/tech-debt.md).
-				if !u.Empty() && u.IsMethodSet() && named.TypeParams().Len() == 0 && !hasInvalid(u) {
+				if !u.Empty() && u.IsMethodSet() && named.TypeParams().Len() == 0 && !namesInvalid(u) {
 					ifaces = append(ifaces, tn)
 				}
 			case *types.Basic:
@@ -99,7 +109,7 @@ func collect(pkgs []load.Package) (ifaces, concrete []*types.TypeName) {
 					concrete = append(concrete, tn)
 				}
 			default:
-				if !expandsForever(named, map[*types.TypeName]types.Type{}) {
+				if !expandsForever(named, map[*types.TypeName][]types.Type{}) {
 					concrete = append(concrete, tn)
 				}
 			}
@@ -130,8 +140,8 @@ func newMethodIndex(concrete []*types.TypeName) *methodIndex {
 	return idx
 }
 
-// candidates returns the types that have every method of it, by Id: the shortest list under one of its
-// methods, filtered by the rest. Signatures are not compared; types.Implements does that.
+// candidates returns the shortest list of types under one of its method Ids. The caller keeps those that have
+// the rest (hasAll); types.Implements then compares signatures.
 func (idx *methodIndex) candidates(it *types.Interface) []*types.TypeName {
 	var shortest []*types.TypeName
 	for i := range it.NumMethods() {
@@ -140,15 +150,10 @@ func (idx *methodIndex) candidates(it *types.Interface) []*types.TypeName {
 			shortest = list
 		}
 	}
-	var out []*types.TypeName
-	for _, t := range shortest {
-		if hasAll(idx.sets[t], it) {
-			out = append(out, t)
-		}
-	}
-	return out
+	return shortest
 }
 
+// hasAll reports whether ms has every method of it.
 func hasAll(ms *types.MethodSet, it *types.Interface) bool {
 	for i := range it.NumMethods() {
 		if m := it.Method(i); ms.Lookup(m.Pkg(), m.Name()) == nil { // Lookup matches by Id
@@ -172,37 +177,74 @@ func (idx *methodIndex) runs(t *types.TypeName, m *types.Func) (*types.Func, boo
 	return fn, true
 }
 
-// hasInvalid reports whether t mentions a type that did not resolve. TypeString writes one as "invalid type",
-// which no real type name can be (it has a space). go/types gives every undefined type that same invalid type,
-// so `M(MissingA)` would match `M(MissingB)`. Only an invalid type is identical to an invalid type, so an
-// interface free of them cannot be matched this way: checking interfaces is enough.
-func hasInvalid(t types.Type) bool {
-	return strings.Contains(types.TypeString(t, nil), "invalid type")
+// signaturesMatch reports whether every method t has for it has exactly the interface method's signature.
+// types.Implements should ensure it, but accepts a mismatch when t embeds an undefined type (go/types assumes such
+// a type might supply anything), so `struct{ Missing }` with `M(string)` would implement `M(int)`.
+func (idx *methodIndex) signaturesMatch(t *types.TypeName, it *types.Interface) bool {
+	for i := range it.NumMethods() {
+		m := it.Method(i)
+		sel := idx.sets[t].Lookup(m.Pkg(), m.Name())
+		if sel == nil || !types.Identical(sel.Type(), m.Type()) { // receivers are not compared
+			return false
+		}
+	}
+	return true
 }
 
-// expandsForever reports whether t's embedded fields reach an instance of a generic type that is already on the
-// path with other type arguments, as in `type Node[T any] struct{ *Node[[]T] }`: types.NewMethodSet never
-// returns on such a type (go/types does not always report it as an error). Embedding the identical type again
-// (`type L struct{ *L }`) is fine and is not reported.
-func expandsForever(t types.Type, path map[*types.TypeName]types.Type) bool {
+// namesInvalid reports whether a method of it, embedded ones included, mentions a type that did not resolve.
+// go/types gives every undefined type the same invalid type, so `M(MissingA)` would match `M(MissingB)`. Only an
+// invalid type is identical to an invalid type, so an interface free of them cannot be matched this way. Each
+// method is checked on its own: the interface's own string names an embedded interface without its methods.
+// TypeString writes the type as "invalid type", which no real type name can be (it has a space); a named type
+// whose definition failed prints by name, but two such types are distinct, so they cannot match either.
+func namesInvalid(it *types.Interface) bool {
+	for i := range it.NumMethods() {
+		if strings.Contains(types.TypeString(it.Method(i).Type(), nil), "invalid type") {
+			return true
+		}
+	}
+	return false
+}
+
+// maxInstances is how many different instances of one generic type an embedding chain may hold before
+// expandsForever calls it endless. Real chains close after one or two (Node[T] embedding *Node[T] or *Node[int]).
+const maxInstances = 8
+
+// expandsForever reports whether t's embedded fields keep reaching new instances of a generic type, as in
+// `type Node[T any] struct{ *Node[[]T] }`: types.NewMethodSet never returns on such a type, and go/types does not
+// always report it as an error. path holds, per generic type, the instances on the current chain. A chain that
+// reaches an instance already on it closes and is fine (`type L struct{ *L }`, `Node[T]` embedding `*Node[T]`);
+// one that holds maxInstances different instances is taken to be endless. Unnamed structs, reached through an
+// alias, are walked too.
+func expandsForever(t types.Type, path map[*types.TypeName][]types.Type) bool {
 	t = types.Unalias(t)
 	if p, ok := t.(*types.Pointer); ok {
 		t = types.Unalias(p.Elem())
 	}
-	named, ok := t.(*types.Named)
-	if !ok {
+	var st *types.Struct
+	switch t := t.(type) {
+	case *types.Struct:
+		st = t
+	case *types.Named:
+		origin := t.Origin().Obj()
+		for _, prev := range path[origin] {
+			if types.Identical(prev, t) {
+				return false
+			}
+		}
+		if len(path[origin]) >= maxInstances {
+			return true
+		}
+		s, ok := t.Underlying().(*types.Struct)
+		if !ok {
+			return false
+		}
+		st = s
+		path[origin] = append(path[origin], t)
+		defer func() { path[origin] = path[origin][:len(path[origin])-1] }()
+	default:
 		return false
 	}
-	origin := named.Origin().Obj()
-	if prev, seen := path[origin]; seen {
-		return !types.Identical(prev, named)
-	}
-	st, ok := named.Underlying().(*types.Struct)
-	if !ok {
-		return false
-	}
-	path[origin] = named
-	defer delete(path, origin)
 	for i := range st.NumFields() {
 		if f := st.Field(i); f.Embedded() && expandsForever(f.Type(), path) {
 			return true

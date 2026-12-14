@@ -10,6 +10,8 @@
 // Working here:
 //   - docs/design.md § Step 2 and § Step 3 give the exact rows testdata/shop must produce; they are the tests.
 //   - Sort every slice returned; never build output by ranging over a map without sorting after.
+//   - IDs (ids.go) is also link's ID builder: a change to how an object becomes an ID changes link's rows too.
+//     Run link's tests (TestEndsExist, TestIfaceCallsJoin, the links goldens) as well as extract's.
 //   - docs/references/gotchas.md § go/packages lists the lookup traps (Uses vs Selections, pointer receivers,
 //     broken code).
 package extract

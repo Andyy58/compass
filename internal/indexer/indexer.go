@@ -8,6 +8,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/andyy58/compass/internal/extract"
+	"github.com/andyy58/compass/internal/link"
 	"github.com/andyy58/compass/internal/load"
 	"github.com/andyy58/compass/internal/model"
 )
@@ -18,12 +19,16 @@ type Options struct {
 	Patterns []string // package patterns; nil or empty means "./..."
 }
 
-// Result is what an index run produced: the loaded packages and their facts. Steps 4–5 add implements and
-// the written index.
+// Result is what an index run produced: the loaded packages, their facts and the global rows. Step 5 adds the
+// written index.
 type Result struct {
-	Load    load.Result          // the packages loaded, each with its status
-	Facts   []model.PackageFacts // index for index with Load.Packages
-	Elapsed time.Duration        // wall time of the whole run
+	Load       load.Result          // the packages loaded, each with its status
+	Facts      []model.PackageFacts // index for index with Load.Packages
+	Implements []model.Implements   // implements and dispatch rows, from every package at once
+	// ExternalLinks counts dispatch rows dropped because an end is outside the module (implements rows join two
+	// module symbols, so none are dropped).
+	ExternalLinks int
+	Elapsed       time.Duration // wall time of the whole run
 }
 
 // Symbols returns the number of symbol rows across all packages.
@@ -45,8 +50,21 @@ func (r Result) Uses() (kept, external int) {
 	return kept, external
 }
 
-// Index runs the pipeline over the module at opts.Dir: load, then extract every package in parallel. Link and
-// store are added here by steps 4–5.
+// Links returns the number of implements rows and of dispatch rows.
+func (r Result) Links() (implements, dispatches int) {
+	for _, row := range r.Implements {
+		switch row.Rel {
+		case model.RelImplements:
+			implements++
+		case model.RelDispatch:
+			dispatches++
+		}
+	}
+	return implements, dispatches
+}
+
+// Index runs the pipeline over the module at opts.Dir: load, extract every package in parallel, then link all
+// of them. Store is added here by step 5.
 func Index(ctx context.Context, opts Options) (Result, error) {
 	patterns := opts.Patterns
 	if len(patterns) == 0 {
@@ -61,7 +79,9 @@ func Index(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Load: loaded, Facts: facts, Elapsed: time.Since(start)}, nil
+	rows, external := link.Implements(loaded.Packages, loaded.InModule())
+	return Result{Load: loaded, Facts: facts, Implements: rows, ExternalLinks: external, Elapsed: time.Since(start)},
+		nil
 }
 
 // extractAll runs extract on every package, at most one goroutine per CPU. Each goroutine writes only its own

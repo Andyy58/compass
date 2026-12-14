@@ -1,6 +1,6 @@
 # M1 step 4 — Implements and dispatch
 
-**Status: approved 2026-12-13; building commit 1.**
+**Status: done 2026-12-13.**
 
 ## Goal
 
@@ -143,6 +143,14 @@ B); interfaces from outside the module; instantiating generic interfaces.
 
 ## Log
 
+- 2026-12-13: pre-PR review (Codex gpt-6.3-astra and Claude Opus, all three each): `types.Implements`'s
+  acceptance of types embedding an undefined type is confirmed with `types.Identical`; interfaces are checked for
+  undefined types method by method; the endless-embedding guard walks unnamed structs and keeps chains that
+  close (`Ring[T]` embedding `*Ring[T]`); docs brought in line.
+- 2026-12-13: commit 2 built; step done. `compass index testdata/shop` prints `…, 2 implements, 2 dispatches
+  (0 external dropped)`, and the shop test passes. x/tools: 317 implements, 703 dispatches; the pass takes
+  2.6 ms (341 candidate pairs of 39,800), the whole run ~320 ms warm (step 3: ~315 ms). Option C measured and
+  recorded in decisions.md (2026-12-11): barely faster than a full load and misses cross-package matches.
 - 2026-12-13: commit 1 (link pass) built: shop gives exactly the 4 rows; kinds shows every shape in the plan.
 - 2026-12-13: commit 1 reviewed (Codex, gpt-6.3-astra): types whose method sets expand forever
   (`struct{ *Node[[]T] }`) are skipped, as are interfaces naming undefined types; the method index reuses the

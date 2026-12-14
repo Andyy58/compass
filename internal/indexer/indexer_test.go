@@ -27,6 +27,10 @@ func TestIndexShop(t *testing.T) {
 	if kept, external := res.Uses(); kept != 32 || external != 7 {
 		t.Errorf("got %d uses (%d external dropped), want 32 (7)", kept, external)
 	}
+	if impl, disp := res.Links(); impl != 2 || disp != 2 || res.ExternalLinks != 0 {
+		t.Errorf("got %d implements, %d dispatches (%d external), want 2, 2 (0) (docs/design.md § Step 4)",
+			impl, disp, res.ExternalLinks)
+	}
 	if res.Elapsed <= 0 {
 		t.Errorf("Elapsed = %v, want > 0", res.Elapsed)
 	}

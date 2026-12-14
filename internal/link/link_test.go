@@ -67,20 +67,14 @@ func TestKindsGolden(t *testing.T) {
 // TestShopImplements is the step's check (docs/design.md § Step 4).
 func TestShopImplements(t *testing.T) {
 	res := loadAll(t, "../../testdata/shop")
-	rows, _ := Implements(res.Packages, res.InModule())
-	var got []string
-	for _, r := range rows {
-		got = append(got, fmt.Sprintf("%s %s → %s", r.Rel,
-			strings.TrimPrefix(string(r.From), "example.com/shop/"), strings.TrimPrefix(string(r.To), "example.com/shop/")))
-	}
-	want := []string{
-		"dispatches_to auth#Store.Get → auth#MemStore.Get",
-		"dispatches_to auth#Store.Get → db#DBStore.Get",
-		"implements auth#MemStore → auth#Store",
-		"implements db#DBStore → auth#Store",
-	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("shop rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	want := `dispatches_to example.com/shop/auth#Store.Get → example.com/shop/auth#MemStore.Get
+dispatches_to example.com/shop/auth#Store.Get → example.com/shop/db#DBStore.Get
+implements    example.com/shop/auth#MemStore → example.com/shop/auth#Store
+implements    example.com/shop/db#DBStore → example.com/shop/auth#Store
+0 rows outside the module dropped
+`
+	if got := render(Implements(res.Packages, res.InModule())); got != want {
+		t.Errorf("shop rows:\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -174,6 +168,24 @@ type U struct{}
 func (U) N(MissingB) {} // matches J only because both types are undefined
 
 type Node[T any] struct{ *Node[[]T] } // method sets of this never finish expanding
+
+type Layer = struct{ *Node[int] }
+
+type Outer struct{ Layer } // reaches Node through an alias to an unnamed struct
+
+type K interface{ P(int) }
+
+type V struct{ Missing }
+
+func (V) P(string) {} // types.Implements accepts V for K only because V embeds an undefined type
+
+type L interface{ J } // J's undefined type, inherited
+
+type Ring[T any] struct{ *Ring[T] } // embeds itself: finite, kept
+
+func (Ring[T]) Len() int { return 0 }
+
+type Lener interface{ Len() int }
 `,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
@@ -194,9 +206,12 @@ type Node[T any] struct{ *Node[[]T] } // method sets of this never finish expand
 		t.Fatal("Implements did not return: a method set is expanding forever")
 	}
 	want := "dispatches_to example.com/m#I.M → example.com/m#T.M\n" +
+		"dispatches_to example.com/m#Lener.Len → example.com/m#Ring.Len\n" +
+		"implements    example.com/m#Ring → example.com/m#Lener\n" +
 		"implements    example.com/m#T → example.com/m#I\n" +
 		"0 rows outside the module dropped\n"
-	if got := render(rows, external); got != want { // Bad, Renamed, U and Node give nothing; T.M is found once
+	// Bad, Renamed, U, V, L, Node and Outer give nothing; T.M is found once; Ring is kept.
+	if got := render(rows, external); got != want {
 		t.Errorf("rows:\n%s\nwant:\n%s", got, want)
 	}
 	broken := loadAll(t, "../../testdata/broken")

@@ -56,8 +56,9 @@ Why the shape matters:
 
 - `extract` sees only `model` and `load`, so it can run on one package with no database. M3 re-runs it on the
   packages that changed.
-- `indexer` is the only package that knows the step order. M3 replaces it (full rebuild → partial update) and
-  nothing else changes.
+- `indexer` is the only package that knows the step order. M3 replaces its full rebuild with a partial update;
+  the pipeline's order and wiring change nowhere else. M3's stored method sets (decisions.md, 2026-12-11) are new
+  work in `extract`, `link` and `store`, not a change of order.
 - `query` returns data and `render` turns data into text. `render` imports `query` only for the result types.
   `mcpserver` uses both; `eval` uses only `query`, so scores never depend on formatting.
 

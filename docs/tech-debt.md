@@ -17,5 +17,8 @@ One line each: what the shortcut is, and what would retire it. Remove the line w
   interface only when its declared methods already match (`*List[T]`'s `Len() int` does; `Box[T]`'s `Get() T`
   does not match `Get() int`, though `Box[int]` would): both match nothing until instantiated → instantiate
   against candidate signatures (as gopls over-matches generics, then confirms), if a target repo leans on them.
+- `link.expandsForever` calls an embedding chain endless once it holds 8 different instances of one generic
+  type, so a finite but longer chain loses its implements rows → replace the bound with gopls-style stored method
+  sets (M3), which never expand embedded generics.
 - No fixture reaches `load_failed` (Go 1.26 returns syntax trees for every failing package it lists); only a unit
   test on the status function covers it → add a fixture if a Go version or a mid-edit state (M3/M4) produces one.

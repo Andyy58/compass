@@ -20,7 +20,10 @@ to do instead.
   (`type Node[T any] struct{ *Node[[]T] }`), and go/types may not report the type as an error. Check the embedding
   chain first (`link.expandsForever`).
 - Every undefined type is the same invalid type, so `types.Implements` matches `M(MissingA)` with `M(MissingB)`.
-  Skip interfaces whose methods mention an invalid type.
+  Skip interfaces whose methods mention an invalid type, checking each method: an interface's own string names
+  an embedded interface without showing its methods.
+- `types.Implements` accepts a type that embeds an undefined type (`struct{ Missing }`) even when its methods'
+  signatures differ (`M(string)` for `M(int)`). Confirm each method with `types.Identical`.
 - Without `NeedDeps`, `go list -export` compiles every package, and the compiler re-reports our own parse and
   type errors as unpositioned `ListError`s beginning `# <pkgpath>`. Don't treat a `ListError` as "failed to
   load" when the package has syntax trees; status rules are in `internal/load`.
