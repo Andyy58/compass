@@ -157,3 +157,20 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   but we can follow its design.
 - **Step 4's plan:** use A (or C) in M1; measure C's summaries-only load on a large repo; test B against
   `types.Implements` as the oracle.
+
+## 2026-12-13 — Uses and body words (M1 step 3)
+
+- Uses come from bodies and initializers, and also from the types named in signatures, fields, interface methods
+  and type declarations (`func Parse(...) (*Token, error)` uses `Token`); receivers are excluded. This extends
+  design.md's "walk the body", so "who uses `Token`" finds functions that only take or return one. They are
+  `other`: a separate `type_ref` kind changes no M1 answer, since callers and callees read only `call` and
+  `iface_call`. Revisit if step 9's eval shows agents need it.
+- `iface_call` is decided from the called method object (declared in an interface, or a type parameter's
+  constraint), not from `Selections[sel].Recv()`: through an embedded interface field (`s.Get` on
+  `struct{ auth.Store }`) the receiver is the struct, but the call dispatches through the interface.
+- In `var a, b = f(), g()` value *i* belongs to name *i*; a single multi-value call belongs to every name; uses
+  under a blank `_` are dropped, since there is no symbol to own them.
+- One row per occurrence, duplicates allowed: M2 uses the counts as edge weights.
+- Uses of symbols outside the module are dropped and counted per package; the index summary shows the count.
+- Body words are a field on `Symbol`; step 5 writes them to the search table, not the symbols table.
+- Goldens become one per fixture (`*.facts.golden`), each symbol's block listing its uses and body words.

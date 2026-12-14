@@ -123,7 +123,8 @@ Source text is not stored; output reads it from the file by line range.
 
 ### Uses
 
-"Symbol A's body uses symbol B, here, in this way." Written once as `from → to`, indexed both ways so one row answers both "what does A use" and "who uses B".
+"Symbol A uses symbol B, here, in this way": in its body or initializer, or as a type named in its signature
+or declaration. Written once as `from → to`, indexed both ways so one row answers both "what does A use" and "who uses B".
 
 | from | to | file:line | how | owner_pkg |
 |---|---|---|---|---|
@@ -211,6 +212,8 @@ Name, lines and doc are read off the declaration node (fields, vars and consts a
 ### Step 3: Uses (and body words)
 
 **Build:** for each symbol with a body (functions, methods, var/const initializers), walk the body and record what it uses.
+Also walk the types named in signatures, fields, interface methods and type declarations (receivers excluded),
+recording them as `other` (decisions.md, 2026-12-13).
 
 **How it works:**
 
@@ -224,7 +227,7 @@ for each name node in the body:
         build its ID from the object (package + [receiver type] + name)
         decide how:
             node is the function part of a call → call
-              and Selections says the receiver is an interface → iface_call
+              and the method is declared in an interface → iface_call
             otherwise → other
         append use row: (symbol being walked) → (ID), file:line, how, owner_pkg
     add the node's name (split) to body words
@@ -237,6 +240,8 @@ Notes:
 - Calls into the standard library / dependencies are dropped and counted.
 - Anonymous functions are walked as part of their enclosing symbol.
 - Broken code: a name with no lookup entry is skipped (no row).
+- `iface_call` is read from the method object, not `Selections`: through an embedded interface field the
+  receiver is a struct but the call still dispatches.
 
 **Check:** `HandleLogin` produces exactly:
 
