@@ -57,7 +57,11 @@ func Write(path string, idx model.Index) (err error) {
 			os.Remove(name + "-journal")
 		}
 	}()
-	db, err := sql.Open("sqlite", name)
+	uri, err := fileURI(name, "")
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	db, err := sql.Open("sqlite", uri)
 	if err != nil {
 		return fmt.Errorf("store: open %s: %w", name, err)
 	}
@@ -100,82 +104,103 @@ func fill(db *sql.DB, idx model.Index) error {
 
 // insertAll inserts idx's rows into the tables, one prepared statement per table.
 func insertAll(tx *sql.Tx, idx model.Index) error {
-	ins := inserter{tx: tx}
-	ins.rows(`INSERT INTO meta VALUES (?, ?)`, [][]any{
+	meta, err := tx.Prepare(`INSERT INTO meta VALUES (?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer meta.Close()
+	for _, kv := range [][2]string{
 		{"schema_version", strconv.Itoa(SchemaVersion)},
 		{"module", idx.Module},
 		{"root", idx.Root},
 		{"indexed_at", idx.IndexedAt.UTC().Format(time.RFC3339Nano)},
-	})
-	var rows [][]any
+	} {
+		if _, err := meta.Exec(kv[0], kv[1]); err != nil {
+			return err
+		}
+	}
+	pkgs, err := tx.Prepare(`INSERT INTO packages VALUES (?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer pkgs.Close()
 	for _, p := range idx.Packages {
 		errs, err := json.Marshal(append([]string{}, p.Errors...)) // [] rather than null when there are none
 		if err != nil {
 			return err
 		}
-		rows = append(rows, []any{p.Path, p.Name, p.Dir, p.Status, string(errs)})
+		if _, err := pkgs.Exec(p.Path, p.Name, p.Dir, p.Status, string(errs)); err != nil {
+			return fmt.Errorf("package %s: %w", p.Path, err)
+		}
 	}
-	ins.rows(`INSERT INTO packages VALUES (?, ?, ?, ?, ?)`, rows)
-	rows = nil
+	files, err := tx.Prepare(`INSERT INTO files VALUES (?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer files.Close()
 	for _, f := range idx.Files {
-		rows = append(rows, []any{f.Path, f.Pkg, f.Hash, f.Size, f.MTime})
+		if _, err := files.Exec(f.Path, f.Pkg, f.Hash, f.Size, f.MTime); err != nil {
+			return fmt.Errorf("file %s: %w", f.Path, err)
+		}
 	}
-	ins.rows(`INSERT INTO files VALUES (?, ?, ?, ?, ?)`, rows)
-	var syms, uses [][]any
+	syms, err := tx.Prepare(`INSERT INTO symbols VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer syms.Close()
+	uses, err := tx.Prepare(`INSERT INTO uses VALUES (?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer uses.Close()
 	for _, pf := range idx.Facts {
 		for _, s := range pf.Symbols {
-			syms = append(syms, []any{s.ID, s.Kind, s.Name, s.Parent, s.Pkg, s.File, s.StartLine, s.EndLine,
-				s.Signature, s.Doc, s.Hash})
+			if _, err := syms.Exec(s.ID, s.Kind, s.Name, s.Parent, s.Pkg, s.File, s.StartLine, s.EndLine,
+				s.Signature, s.Doc, s.Hash); err != nil {
+				return fmt.Errorf("symbol %s: %w", s.ID, err)
+			}
 		}
 		for _, u := range pf.Uses {
-			uses = append(uses, []any{u.From, u.To, u.File, u.Line, u.How, pf.Package})
+			if _, err := uses.Exec(u.From, u.To, u.File, u.Line, u.How, pf.Package); err != nil {
+				return fmt.Errorf("use %s -> %s: %w", u.From, u.To, err)
+			}
 		}
 	}
-	ins.rows(`INSERT INTO symbols VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, syms)
-	ins.rows(`INSERT INTO uses VALUES (?, ?, ?, ?, ?, ?)`, uses)
-	rows = nil
-	for _, r := range idx.Implements {
-		rows = append(rows, []any{r.Rel, r.From, r.To})
-	}
-	ins.rows(`INSERT INTO implements VALUES (?, ?, ?)`, rows)
-	return ins.err
-}
-
-// inserter runs prepared inserts and keeps the first error, so a run of tables reads as a list.
-type inserter struct {
-	tx  *sql.Tx
-	err error
-}
-
-func (ins *inserter) rows(query string, rows [][]any) {
-	if ins.err != nil || len(rows) == 0 {
-		return
-	}
-	stmt, err := ins.tx.Prepare(query)
+	impls, err := tx.Prepare(`INSERT INTO implements VALUES (?, ?, ?)`)
 	if err != nil {
-		ins.err = err
-		return
+		return err
 	}
-	defer stmt.Close()
-	for _, r := range rows {
-		if _, err := stmt.Exec(r...); err != nil {
-			ins.err = fmt.Errorf("%s %v: %w", query, r, err)
-			return
+	defer impls.Close()
+	for _, r := range idx.Implements {
+		if _, err := impls.Exec(r.Rel, r.From, r.To); err != nil {
+			return fmt.Errorf("implements %s -> %s: %w", r.From, r.To, err)
 		}
 	}
+	return nil
+}
+
+// fileURI returns path as an absolute "file:" URI. Only this form reaches SQLite intact: the driver cuts a plain
+// name at its first '?', so a folder named "a?b" would open "a" (Driver.Open), and it drops SQLite's own URI
+// parameters (mode, immutable) from a plain name.
+func fileURI(path, query string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(abs), RawQuery: query}
+	return u.String(), nil
 }
 
 // openReadOnly opens the index at path for reading only. immutable=1 tells SQLite the file never changes while
 // open, which holds because Write only ever renames a new file over it: no locks, no journal check, no side
-// files. Only the "file:" URI form passes these parameters to SQLite; a plain file name drops them silently.
+// files.
 func openReadOnly(path string) (*sql.DB, error) {
-	abs, err := filepath.Abs(path)
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("store: %w", err) // mode=ro would fail later with a vaguer message
+	}
+	uri, err := fileURI(path, "mode=ro&immutable=1")
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(abs); err != nil {
-		return nil, fmt.Errorf("store: %w", err) // mode=ro would fail later with a vaguer message
-	}
-	u := url.URL{Scheme: "file", Path: abs, RawQuery: "mode=ro&immutable=1"}
-	return sql.Open("sqlite", u.String())
+	return sql.Open("sqlite", uri)
 }

@@ -16,12 +16,14 @@ import (
 // statusOrder is the order statuses appear in the summary's counts.
 var statusOrder = []load.Status{load.StatusOK, load.StatusTypeErrors, load.StatusParseError, load.StatusLoadFailed}
 
-// runIndex runs `compass index [-v] [dir]` and returns the exit code. Broken packages are not an error.
+// runIndex runs `compass index [-v] [-index path] [dir]` and returns the exit code. Broken packages are not an
+// error.
 func runIndex(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("index", flag.ContinueOnError)
 	verbose := fs.Bool("v", false, "list each package with its status, files and errors")
+	indexPath := fs.String("index", "", "write the index here instead of the user cache folder")
 	fs.Usage = func() {
-		fmt.Fprint(os.Stderr, "usage: compass index [-v] [dir]\n\n")
+		fmt.Fprint(os.Stderr, "usage: compass index [-v] [-index path] [dir]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -35,12 +37,13 @@ func runIndex(ctx context.Context, args []string) int {
 	if fs.NArg() == 1 {
 		dir = fs.Arg(0)
 	}
-	res, err := indexer.Index(ctx, indexer.Options{Dir: dir})
+	res, err := indexer.Index(ctx, indexer.Options{Dir: dir, IndexPath: *indexPath})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "compass: %v\n", err)
 		return 1
 	}
 	writeSummary(os.Stdout, res)
+	fmt.Fprintf(os.Stdout, "index: %s\n", res.IndexPath)
 	if *verbose {
 		writePackages(os.Stdout, res.Load.Packages)
 	}

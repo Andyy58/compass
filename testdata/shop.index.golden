@@ -1,0 +1,73 @@
+== meta
+module | example.com/shop
+schema_version | 1
+== packages
+example.com/shop/api | api | api | ok | []
+example.com/shop/auth | auth | auth | ok | []
+example.com/shop/cmd/server | main | cmd/server | ok | []
+example.com/shop/db | db | db | ok | []
+== files
+api/handler.go | example.com/shop/api | 3be906fbe475833f | 502
+auth/store.go | example.com/shop/auth | 949267a970f1fbac | 352
+auth/token.go | example.com/shop/auth | 0400a97376d48c1f | 848
+cmd/server/main.go | example.com/shop/cmd/server | 1f4d0baa4e7d78a9 | 208
+db/store.go | example.com/shop/db | 82864eddc0593361 | 386
+== symbols
+example.com/shop/api#Server | struct | Server |  | example.com/shop/api | api/handler.go | 10 | 12 | type Server struct | Server answers login requests. | 728c767b42740276
+example.com/shop/api#Server.HandleLogin | method | HandleLogin | example.com/shop/api#Server | example.com/shop/api | api/handler.go | 15 | 28 | func (s *Server) HandleLogin(raw string) (string, error) | HandleLogin checks a raw token and returns the stored user ID. | 90a99bbd6d4f8ae7
+example.com/shop/api#Server.Store | field | Store | example.com/shop/api#Server | example.com/shop/api | api/handler.go | 11 | 11 | Store auth.Store |  | 8c7906de9b6e81a6
+example.com/shop/auth#ErrMalformed | var | ErrMalformed |  | example.com/shop/auth | auth/token.go | 17 | 17 | var ErrMalformed error | ErrMalformed is returned for badly formed token strings. | 640d83f806c3a1b5
+example.com/shop/auth#ErrNotFound | var | ErrNotFound |  | example.com/shop/auth | auth/token.go | 20 | 20 | var ErrNotFound error | ErrNotFound is returned when a token is not stored. | 50312bfb66af1b30
+example.com/shop/auth#MemStore | struct | MemStore |  | example.com/shop/auth | auth/store.go | 9 | 11 | type MemStore struct | MemStore is an in-memory Store, used in tests and demos. | bd0f6216f4442d51
+example.com/shop/auth#MemStore.Get | method | Get | example.com/shop/auth#MemStore | example.com/shop/auth | auth/store.go | 13 | 19 | func (m *MemStore) Get(id string) (*Token, error) |  | 156f35cbc56a1f56
+example.com/shop/auth#MemStore.tokens | field | tokens | example.com/shop/auth#MemStore | example.com/shop/auth | auth/store.go | 10 | 10 | tokens map[string]*Token |  | 8e75f4f1fb92a1d0
+example.com/shop/auth#Parse | func | Parse |  | example.com/shop/auth | auth/token.go | 23 | 33 | func Parse(s string) (*Token, error) | Parse turns "user:expiry" into a Token. | 58ab4ea29c8b363b
+example.com/shop/auth#Store | interface | Store |  | example.com/shop/auth | auth/store.go | 4 | 6 | type Store interface | Store looks up tokens by user ID. | 9971c76d1a6e4dc5
+example.com/shop/auth#Store.Get | iface_method | Get | example.com/shop/auth#Store | example.com/shop/auth | auth/store.go | 5 | 5 | Get(id string) (*Token, error) |  | d9143491dbffb7d2
+example.com/shop/auth#Token | struct | Token |  | example.com/shop/auth | auth/token.go | 11 | 14 | type Token struct | Token is a parsed login token. | 0c9e9330544d89b6
+example.com/shop/auth#Token.Expires | field | Expires | example.com/shop/auth#Token | example.com/shop/auth | auth/token.go | 13 | 13 | Expires int64 | unix seconds | 1f27e331b02d5050
+example.com/shop/auth#Token.UserID | field | UserID | example.com/shop/auth#Token | example.com/shop/auth | auth/token.go | 12 | 12 | UserID string |  | 739bebce726311c9
+example.com/shop/auth#Token.Valid | method | Valid | example.com/shop/auth#Token | example.com/shop/auth | auth/token.go | 36 | 38 | func (t *Token) Valid(now int64) bool | Valid reports whether the token has not expired. | 51e9872dbb881bd0
+example.com/shop/cmd/server#main | func | main |  | example.com/shop/cmd/server | cmd/server/main.go | 10 | 14 | func main() |  | 78556db464450acd
+example.com/shop/db#DBStore | struct | DBStore |  | example.com/shop/db | db/store.go | 6 | 8 | type DBStore struct | DBStore keeps tokens in a database table. | 39adbeb78a695f20
+example.com/shop/db#DBStore.Get | method | Get | example.com/shop/db#DBStore | example.com/shop/db | db/store.go | 12 | 18 | func (d *DBStore) Get(id string) (*auth.Token, error) |  | 59166e9b84651fd1
+example.com/shop/db#DBStore.rows | field | rows | example.com/shop/db#DBStore | example.com/shop/db | db/store.go | 7 | 7 | rows map[string]*auth.Token | stand-in for a real database | f4c645b8579971e3
+example.com/shop/db#New | func | New |  | example.com/shop/db | db/store.go | 10 | 10 | func New() *DBStore |  | c1472b33395cd47d
+== uses
+example.com/shop/api#Server.HandleLogin | example.com/shop/auth#Parse | api/handler.go | 16 | call | example.com/shop/api
+example.com/shop/api#Server.HandleLogin | example.com/shop/auth#Token.Valid | api/handler.go | 20 | call | example.com/shop/api
+example.com/shop/api#Server.HandleLogin | example.com/shop/auth#ErrMalformed | api/handler.go | 21 | other | example.com/shop/api
+example.com/shop/api#Server.HandleLogin | example.com/shop/api#Server.Store | api/handler.go | 23 | other | example.com/shop/api
+example.com/shop/api#Server.HandleLogin | example.com/shop/auth#Store.Get | api/handler.go | 23 | iface_call | example.com/shop/api
+example.com/shop/api#Server.HandleLogin | example.com/shop/auth#Token.UserID | api/handler.go | 23 | other | example.com/shop/api
+example.com/shop/api#Server.HandleLogin | example.com/shop/auth#Token.UserID | api/handler.go | 27 | other | example.com/shop/api
+example.com/shop/api#Server.Store | example.com/shop/auth#Store | api/handler.go | 11 | other | example.com/shop/api
+example.com/shop/auth#MemStore.Get | example.com/shop/auth#Token | auth/store.go | 13 | other | example.com/shop/auth
+example.com/shop/auth#MemStore.Get | example.com/shop/auth#MemStore.tokens | auth/store.go | 14 | other | example.com/shop/auth
+example.com/shop/auth#MemStore.Get | example.com/shop/auth#ErrNotFound | auth/store.go | 16 | other | example.com/shop/auth
+example.com/shop/auth#MemStore.tokens | example.com/shop/auth#Token | auth/store.go | 10 | other | example.com/shop/auth
+example.com/shop/auth#Parse | example.com/shop/auth#Token | auth/token.go | 23 | other | example.com/shop/auth
+example.com/shop/auth#Parse | example.com/shop/auth#ErrMalformed | auth/token.go | 26 | other | example.com/shop/auth
+example.com/shop/auth#Parse | example.com/shop/auth#ErrMalformed | auth/token.go | 30 | other | example.com/shop/auth
+example.com/shop/auth#Parse | example.com/shop/auth#Token | auth/token.go | 32 | other | example.com/shop/auth
+example.com/shop/auth#Parse | example.com/shop/auth#Token.Expires | auth/token.go | 32 | other | example.com/shop/auth
+example.com/shop/auth#Parse | example.com/shop/auth#Token.UserID | auth/token.go | 32 | other | example.com/shop/auth
+example.com/shop/auth#Store.Get | example.com/shop/auth#Token | auth/store.go | 5 | other | example.com/shop/auth
+example.com/shop/auth#Token.Valid | example.com/shop/auth#Token.Expires | auth/token.go | 37 | other | example.com/shop/auth
+example.com/shop/cmd/server#main | example.com/shop/api#Server | cmd/server/main.go | 11 | other | example.com/shop/cmd/server
+example.com/shop/cmd/server#main | example.com/shop/api#Server.Store | cmd/server/main.go | 11 | other | example.com/shop/cmd/server
+example.com/shop/cmd/server#main | example.com/shop/db#New | cmd/server/main.go | 11 | call | example.com/shop/cmd/server
+example.com/shop/cmd/server#main | example.com/shop/api#Server.HandleLogin | cmd/server/main.go | 12 | call | example.com/shop/cmd/server
+example.com/shop/db#DBStore.Get | example.com/shop/auth#Token | db/store.go | 12 | other | example.com/shop/db
+example.com/shop/db#DBStore.Get | example.com/shop/db#DBStore.rows | db/store.go | 13 | other | example.com/shop/db
+example.com/shop/db#DBStore.Get | example.com/shop/auth#ErrNotFound | db/store.go | 15 | other | example.com/shop/db
+example.com/shop/db#DBStore.rows | example.com/shop/auth#Token | db/store.go | 7 | other | example.com/shop/db
+example.com/shop/db#New | example.com/shop/auth#Token | db/store.go | 10 | other | example.com/shop/db
+example.com/shop/db#New | example.com/shop/db#DBStore | db/store.go | 10 | other | example.com/shop/db
+example.com/shop/db#New | example.com/shop/db#DBStore | db/store.go | 10 | other | example.com/shop/db
+example.com/shop/db#New | example.com/shop/db#DBStore.rows | db/store.go | 10 | other | example.com/shop/db
+== implements
+dispatches_to | example.com/shop/auth#Store.Get | example.com/shop/auth#MemStore.Get
+dispatches_to | example.com/shop/auth#Store.Get | example.com/shop/db#DBStore.Get
+implements | example.com/shop/auth#MemStore | example.com/shop/auth#Store
+implements | example.com/shop/db#DBStore | example.com/shop/auth#Store

@@ -2,8 +2,8 @@
 
 One line each: what the shortcut is, and what would retire it. Remove the line when it is paid.
 
-- The schema is not yet written up from code → when `store` exists, generate `docs/generated/schema.md` from it
-  and add a check that the file matches.
+- The schema is written up by hand in docs/design.md, not generated from `store/schema.go` → generate
+  `docs/generated/schema.md` from it, with a check that the file matches, before step 7 bumps the schema.
 - The repo-rule check finds stdout writes by name (`fmt.Print*`, `os.Stdout`), not by flow: output passed through
   an `io.Writer` that happens to be stdout is not caught → tighten if one slips through.
 - cgo packages are not handled: their syntax trees are parsed from cgo's generated files in the build cache, so

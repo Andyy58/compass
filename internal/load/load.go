@@ -68,8 +68,8 @@ type Package struct {
 type File struct {
 	Path    string    // relative to Root, forward slashes
 	Hash    string    // first 16 hex characters of the SHA-256 of its bytes; "" if they could not be read
-	Size    int64     // bytes; 0 if the file could not be stat'ed
-	ModTime time.Time // zero if the file could not be stat'ed
+	Size    int64     // bytes hashed; 0 if the file could not be read
+	ModTime time.Time // zero if unknown: not stat'ed, or modified while the load ran
 }
 
 // FilePaths returns the paths of p's files, in order.
@@ -101,7 +101,7 @@ func Load(ctx context.Context, dir string, patterns []string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	srcs := &sources{byFile: map[string][]byte{}}
+	srcs := &sources{start: time.Now(), byFile: map[string][]byte{}, modTime: map[string]time.Time{}}
 	cfg := &packages.Config{Mode: loadMode, Context: ctx, Dir: root, Tests: false, ParseFile: srcs.parse}
 	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
@@ -185,38 +185,50 @@ func convert(p *packages.Package, root, module string, srcs *sources) Package {
 
 // sources records the bytes go/packages parses, keyed by the file name it passes (absolute).
 type sources struct {
-	mu     sync.Mutex
-	byFile map[string][]byte
+	mu      sync.Mutex
+	start   time.Time // when the load began
+	byFile  map[string][]byte
+	modTime map[string]time.Time // zero when unknown: see parse
 }
 
 // parse is a packages.Config.ParseFile that keeps src. It parses exactly as go/packages does by default
 // (golang.org/x/tools/go/packages, newLoader). go/packages calls it from several goroutines at once.
 func (s *sources) parse(fset *token.FileSet, filename string, src []byte) (*ast.File, error) {
+	// go/packages read src before this call, so a save in between would pair a new time with old bytes, and M3
+	// would then see the file as unchanged. A time before the load began proves src is that version; a later
+	// one is recorded as unknown (zero), which M3 treats as changed.
+	var mtime time.Time
+	if info, err := os.Stat(filename); err == nil && info.ModTime().Before(s.start) {
+		mtime = info.ModTime()
+	}
 	s.mu.Lock()
-	s.byFile[filename] = src
+	s.byFile[filename], s.modTime[filename] = src, mtime
 	s.mu.Unlock()
 	const mode = parser.AllErrors | parser.ParseComments
 	return parser.ParseFile(fset, filename, src, mode)
 }
 
-// file returns the facts of the Go file at the absolute path name. It reuses the bytes go/packages parsed and
-// reads the file only when it was not parsed (a package that failed to load).
+// file returns the facts of the Go file at the absolute path name: the hash and size of the bytes go/packages
+// parsed, and the modification time parse recorded. A file that was not parsed (a package that failed to load)
+// is stat'ed, then read: a save in between leaves an old time with new bytes, which can only look changed.
 func (s *sources) file(name, root string) File {
 	f := File{Path: relPath(root, name)}
-	if info, err := os.Stat(name); err == nil {
-		f.Size, f.ModTime = info.Size(), info.ModTime()
-	}
 	s.mu.Lock()
 	text, ok := s.byFile[name]
+	f.ModTime = s.modTime[name]
 	s.mu.Unlock()
 	if !ok {
-		var err error
+		info, err := os.Stat(name)
+		if err != nil {
+			return f
+		}
 		if text, err = os.ReadFile(name); err != nil {
 			return f
 		}
+		f.ModTime = info.ModTime()
 	}
 	sum := sha256.Sum256(text)
-	f.Hash = hex.EncodeToString(sum[:])[:16]
+	f.Hash, f.Size = hex.EncodeToString(sum[:])[:16], int64(len(text))
 	return f
 }
 

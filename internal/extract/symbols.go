@@ -20,7 +20,8 @@ func Package(p load.Package, inModule func(pkgPath string) bool) model.PackageFa
 	if p.Pkg == nil || p.Pkg.TypesInfo == nil {
 		return facts
 	}
-	w := &walker{pkg: p, owns: inModule, info: p.Pkg.TypesInfo, ids: NewIDs(), callees: map[*ast.Ident]bool{}}
+	w := &walker{pkg: p, owns: inModule, info: p.Pkg.TypesInfo, ids: NewIDs(), seen: map[model.SymbolID]bool{},
+		callees: map[*ast.Ident]bool{}}
 	for i, f := range p.Pkg.Syntax {
 		var src load.Source
 		if i < len(p.Sources) {
@@ -41,6 +42,7 @@ type walker struct {
 	info     *types.Info
 	ids      *IDs
 	rows     []model.Symbol
+	seen     map[model.SymbolID]bool // IDs already in rows
 	uses     []model.Use
 	external int                 // uses of symbols outside the module
 	callees  map[*ast.Ident]bool // identifiers naming the function of a call, found while walking for uses
@@ -72,12 +74,17 @@ func (w *walker) file(f *ast.File, s srcFile) {
 	}
 }
 
-// add appends a row, filling in its package and file, unless its ID did not resolve or is outside the module.
-// It reports whether the row was added: only then are the symbol's uses recorded.
+// add appends a row, filling in its package and file, unless its ID did not resolve, is outside the module or
+// is already taken. It reports whether the row was added: only then are the symbol's uses recorded.
+//
+// An ID is taken twice only in code that does not compile: a field and a method of one name (common while a
+// field becomes a getter), or an interface method written twice. The first declaration in file order keeps
+// the ID; the store's symbols table has one row per ID.
 func (w *walker) add(row model.Symbol, ok bool, s srcFile) bool {
-	if !ok || !w.inModule(row.ID) {
+	if !ok || !w.inModule(row.ID) || w.seen[row.ID] {
 		return false
 	}
+	w.seen[row.ID] = true
 	row.Pkg, row.File = w.pkg.Path, s.rel
 	w.rows = append(w.rows, row)
 	return true

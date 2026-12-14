@@ -72,7 +72,8 @@ These keep M3 (incremental) and M4 (live snapshot swap) possible. See [docs/desi
    `dispatches_to` rows are global: their table is always rewritten whole and has no `owner_pkg`.
 3. **Rows connect by ID string, with no foreign keys.** A use may point at an ID with no symbol row.
 4. **Output is deterministic.** Rows are sorted before writing, so indexing the same code twice gives the same
-   database, and `store.Dump` gives the same text. Golden tests and M3's differential test depend on it.
+   `store.Dump` text (it leaves out the root, the time indexed and file modification times). Golden tests and
+   M3's differential test depend on it.
 5. **Queries take a `Snapshot` argument** and never read package-level state (*enforced* for `graph` and `query`).
 
 ## Other enforced rules
@@ -109,7 +110,7 @@ Snapshot. One shared daemon per repo is M4.
 | Layer | What | Where |
 |---|---|---|
 | Unit | Small pure functions: identifier splitting, query building, diff → gold labels | next to the code |
-| Golden | Render a package's output as text and compare with a checked-in `.golden` file under `testdata/` (from step 5: the whole index via `store.Dump`); `make golden` (`UPDATE_GOLDEN=1`) rewrites them, and the diff is reviewed | the package that produces the output |
+| Golden | Render a package's output as text and compare with a checked-in `.golden` file under `testdata/` (from step 5: the whole index via `store.Dump`); `make golden` (`UPDATE_GOLDEN=1`) rewrites them, and the diff is reviewed | `indexer` for the whole-index goldens (`testdata/*.index.golden`); otherwise the package that produces the output |
 | Repo rules | Layers, stdout, doc.go, file size, docs links | `internal/repocheck` |
 | Real repos | Index real Go repos; nothing panics, statuses look sane; later, compare with scip-go's output | `internal/eval` |
 

@@ -50,7 +50,7 @@ func dumpRows(db *sql.DB, query string, b *strings.Builder) error {
 	if err != nil {
 		return err
 	}
-	vals := make([]sql.NullString, len(cols))
+	vals := make([]string, len(cols)) // Write stores no NULLs
 	ptrs := make([]any, len(cols))
 	for i := range vals {
 		ptrs[i] = &vals[i]
@@ -59,11 +59,7 @@ func dumpRows(db *sql.DB, query string, b *strings.Builder) error {
 		if err := rows.Scan(ptrs...); err != nil {
 			return err
 		}
-		parts := make([]string, len(vals))
-		for i, v := range vals {
-			parts[i] = strings.ReplaceAll(v.String, "\n", `\n`)
-		}
-		b.WriteString(strings.Join(parts, " | "))
+		b.WriteString(strings.ReplaceAll(strings.Join(vals, " | "), "\n", `\n`))
 		b.WriteByte('\n')
 	}
 	return rows.Err()

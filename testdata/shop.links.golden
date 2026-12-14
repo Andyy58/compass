@@ -1,5 +1,0 @@
-dispatches_to example.com/shop/auth#Store.Get → example.com/shop/auth#MemStore.Get
-dispatches_to example.com/shop/auth#Store.Get → example.com/shop/db#DBStore.Get
-implements    example.com/shop/auth#MemStore → example.com/shop/auth#Store
-implements    example.com/shop/db#DBStore → example.com/shop/auth#Store
-0 rows outside the module dropped

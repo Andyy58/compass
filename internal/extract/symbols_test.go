@@ -2,7 +2,6 @@ package extract
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,83 +26,6 @@ func extractAll(t *testing.T, dir string) []model.PackageFacts {
 		out = append(out, Package(p, res.InModule()))
 	}
 	return out
-}
-
-// render writes facts as text: one block per symbol, with its uses, then each package's count of uses
-// outside the module.
-func render(facts []model.PackageFacts) string {
-	var b strings.Builder
-	for _, pf := range facts {
-		usesFrom := map[model.SymbolID][]model.Use{}
-		for _, u := range pf.Uses {
-			usesFrom[u.From] = append(usesFrom[u.From], u) // keeps their sorted order
-		}
-		for _, s := range pf.Symbols {
-			fmt.Fprintf(&b, "%s\n", s.ID)
-			fmt.Fprintf(&b, "  kind %s", s.Kind)
-			if s.Parent != "" {
-				fmt.Fprintf(&b, "  parent %s", s.Parent)
-			}
-			fmt.Fprintf(&b, "\n  at   %s:%d-%d\n", s.File, s.StartLine, s.EndLine)
-			fmt.Fprintf(&b, "  sig  %s\n", s.Signature)
-			if s.Doc != "" {
-				fmt.Fprintf(&b, "  doc  %s\n", strings.ReplaceAll(s.Doc, "\n", "\n       "))
-			}
-			fmt.Fprintf(&b, "  hash %s\n", s.Hash)
-			for _, u := range usesFrom[s.ID] {
-				fmt.Fprintf(&b, "  use  → %s  %s:%d  %s\n", u.To, u.File, u.Line, u.How)
-			}
-			if s.BodyWords != "" {
-				fmt.Fprintf(&b, "  body %s\n", s.BodyWords)
-			}
-			b.WriteString("\n")
-		}
-		if pf.ExternalUses > 0 {
-			fmt.Fprintf(&b, "%s: %d uses outside the module dropped\n\n", pf.Package, pf.ExternalUses)
-		}
-	}
-	return b.String()
-}
-
-// checkGolden compares got with the golden file, or rewrites it when UPDATE_GOLDEN=1 (make golden).
-func checkGolden(t *testing.T, name, got string) {
-	t.Helper()
-	path := filepath.Join("..", "..", "testdata", name)
-	if os.Getenv("UPDATE_GOLDEN") == "1" {
-		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("%v; run `make golden` to create it, then review it", err)
-	}
-	if got == string(want) {
-		return
-	}
-	g, w := strings.Split(got, "\n"), strings.Split(string(want), "\n")
-	for i := 0; i < len(g) || i < len(w); i++ {
-		var gl, wl string
-		if i < len(g) {
-			gl = g[i]
-		}
-		if i < len(w) {
-			wl = w[i]
-		}
-		if gl != wl {
-			t.Fatalf("%s differs at line %d:\n got  %q\n want %q\n"+
-				"run `make golden` if the change is intended, then review the golden diff", name, i+1, gl, wl)
-		}
-	}
-}
-
-func TestShopGolden(t *testing.T) {
-	checkGolden(t, "shop.facts.golden", render(extractAll(t, "../../testdata/shop")))
-}
-
-func TestKindsGolden(t *testing.T) {
-	checkGolden(t, "kinds.facts.golden", render(extractAll(t, "../../testdata/kinds")))
 }
 
 // TestShopHas20Symbols is the step's check (docs/design.md § Step 2).
@@ -193,6 +115,15 @@ type T struct{}
 func (T) M() {}
 
 func (T) M() {} // declared twice
+
+type F struct{ Get int }
+
+func (F) Get() int { return 0 } // a field and a method of one name, as while turning a field into a getter
+
+type I interface {
+	N()
+	N() // declared twice
+}
 
 func (x *Renamed) Do() {} // receiver type undefined
 

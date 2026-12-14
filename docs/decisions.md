@@ -67,8 +67,9 @@ imports `query` (for the types), never the reverse, so the eval scores data and 
 
 ## 2026-12-09 — Deterministic output
 
-All rows are sorted before writing, so the same code gives the same database and the same `store.Dump` text. This
-makes golden tests possible now and turns M3's "incremental == full rebuild" test into a text comparison.
+All rows are sorted before writing, so the same code gives the same `store.Dump` text (which leaves out the root,
+the time indexed and file modification times; the database file itself differs in those). This makes golden
+tests possible now and turns M3's "incremental == full rebuild" test into a text comparison.
 
 ## 2026-12-09 — The harness
 
@@ -188,7 +189,8 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
 - Uses of symbols outside the module are dropped and counted per package; the index summary shows the count. "In
   the module" means a package of the module (`load.Result.InModule`, which lists all of them even after loading
   only some), not the module path as a prefix: a nested module with its own go.mod is a dependency.
-- Body words are a field on `Symbol`; step 5 writes them to the search table, not the symbols table.
+- Body words are a field on `Symbol`, written to the search table, not the symbols table; step 5 deferred that
+  table to step 7, so until then they stay in memory.
 - One splitter for identifiers, string literals and comments: on anything not a letter or digit, then on case
   changes (`"JSONDecoder failed"` → `json decoder failed`). The plan first split literals and comments on
   punctuation only; one rule is simpler and finds camel-case names quoted in messages and comments.
@@ -214,7 +216,7 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   (`go/callgraph/internal/chautil`): each type's `*T` method set keyed by `types.Func.Id()` (unexported names
   carry their package, so they never collide), then `types.Implements` confirms.
 - `link` has its own goldens (`*.links.golden`): goldens belong to the producing package, and `extract`'s tests
-  cannot import `link`.
+  cannot import `link`. Replaced in step 5 by the index goldens in `indexer`.
 
 ## 2026-12-14 — Save (M1 step 5)
 
@@ -222,7 +224,8 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   journal and WAL files are found by name (sqlite.org/howtocorrupt.html § 2.5); in WAL mode every reader makes
   `-wal` and `-shm` files that an old and a new reader would share. The index is written to a temp file with the
   default rollback journal and renamed into place; nothing writes `index.db` itself. Readers open it read-only
-  with `immutable=1`, so they take no locks and make no side files.
+  with `immutable=1`, so they take no locks and make no side files. This holds for full rebuilds (M1–M2); M3
+  updates in place with WAL (below).
 - Edge columns are `from_id` / `to_id`, not `from` / `to`, which are SQL keywords.
 - The search table and search documents come in step 7, with the schema version bumped then. Until then body
   words are extracted but not stored.
@@ -232,3 +235,30 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   goldens; their targeted tests stay.
 - The index lives at `~/Library/Caches/compass/<first 16 hex of SHA-256 of the absolute root>/index.db`;
   `--index` overrides it.
+- One symbol row per ID. Code that does not compile can declare one ID twice (a field and a method of one name,
+  common while a field becomes a getter; an interface method written twice); `extract` keeps the first in file
+  order and drops the second with its uses, rather than failing the whole index on the primary key.
+- A file's modification time is recorded only when it is older than the start of the load; otherwise it is 0
+  (unknown). go/packages reads the bytes before compass can stat the file, so a save in between would pair a new
+  time with old bytes, and M3 would take the file as unchanged. Size is the length of the bytes hashed.
+- `store` opens every database through a `file:` URI: the driver cuts a plain file name at its first `?`, and
+  drops SQLite's URI parameters from it.
+
+## 2026-12-14 — M3 updates the index in place, with WAL
+
+- **Decision.** M3 updates the one SQLite database in place, in WAL mode. A changed package is one transaction:
+  delete its rows (symbols by `pkg`, uses by `owner_pkg`, its search rows), insert the new ones, rewrite the
+  global `implements` rows, commit. Readers drop `immutable=1` and use short read transactions, one per query, so
+  checkpoints are not held back; an occasional VACUUM or full rebuild reclaims space. Build this directly in M3,
+  without first measuring the other option below.
+- **Why.** The write cost then follows the change, not the repo: x/tools' full write is ~140 ms and 21 MB and
+  grows with the repo, which works against M4's live freshness. The schema already supports it (`owner_pkg`,
+  `pkg`). One file keeps queries and FTS5's BM25 statistics whole.
+- **What it reverses.** Step 5's "no WAL", for M3's in-place updates only. WAL was rejected because it is unsafe
+  with rename-replace; updating in place removes rename-replace, so that reason no longer applies. Full rebuilds
+  in M1–M2 keep rename-replace and the rollback journal.
+- **Fallback:** extract only changed packages but still write the whole file by rename-replace.
+- **Second choice, rejected for now:** rename-replace at a finer grain, one SQLite file per package (as clangd's
+  per-file shards and Zoekt's shards do). Queries would span many files, but ATTACH allows 10 by default and 125
+  at most (x/tools has 216 packages); and each file's FTS5 table keeps its own BM25 statistics, so scores would
+  not compare across files (Lucene merges them across segments itself).

@@ -18,7 +18,7 @@ type File struct {
 	Pkg   string // import path of the package it belongs to
 	Hash  string // first 16 hex characters of the SHA-256 of its bytes; "" if they could not be read
 	Size  int64  // bytes
-	MTime int64  // modification time, Unix nanoseconds
+	MTime int64  // modification time, Unix nanoseconds; 0 if unknown (the file changed while it was loaded)
 }
 
 // Index is everything one index run produced: what store writes and Dump prints.

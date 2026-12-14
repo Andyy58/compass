@@ -34,36 +34,6 @@ func render(rows []model.Implements, external int) string {
 	return b.String()
 }
 
-// checkGolden compares got with the golden file, or rewrites it when UPDATE_GOLDEN=1 (make golden).
-func checkGolden(t *testing.T, name, got string) {
-	t.Helper()
-	path := filepath.Join("..", "..", "testdata", name)
-	if os.Getenv("UPDATE_GOLDEN") == "1" {
-		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("%v; run `make golden` to create it, then review it", err)
-	}
-	if got != string(want) {
-		t.Fatalf("%s differs:\n got:\n%s\nwant:\n%s\nrun `make golden` if the change is intended, then review the diff",
-			name, got, want)
-	}
-}
-
-func TestShopGolden(t *testing.T) {
-	res := loadAll(t, "../../testdata/shop")
-	checkGolden(t, "shop.links.golden", render(Implements(res.Packages, res.InModule())))
-}
-
-func TestKindsGolden(t *testing.T) {
-	res := loadAll(t, "../../testdata/kinds")
-	checkGolden(t, "kinds.links.golden", render(Implements(res.Packages, res.InModule())))
-}
-
 // TestShopImplements is the step's check (docs/design.md § Step 4).
 func TestShopImplements(t *testing.T) {
 	res := loadAll(t, "../../testdata/shop")

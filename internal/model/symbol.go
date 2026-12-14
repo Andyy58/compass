@@ -42,7 +42,7 @@ type Symbol struct {
 	// BodyWords is the words of the body (a function's block, a var or const's value): identifiers, string
 	// literals and comments, split and lowercased, space-joined in source order with repeats kept (they weigh
 	// in BM25). Dropped: err, nil, true, false, single letters and digit-only words. "" if there is no body.
-	// Step 5 writes it to the search table, not the symbols table.
+	// It goes to the search table (step 7), not the symbols table; until then it is not stored.
 	BodyWords string
 }
 

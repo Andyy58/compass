@@ -3,6 +3,8 @@ package indexer
 import (
 	"context"
 	"runtime"
+	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -11,17 +13,20 @@ import (
 	"github.com/andyy58/compass/internal/link"
 	"github.com/andyy58/compass/internal/load"
 	"github.com/andyy58/compass/internal/model"
+	"github.com/andyy58/compass/internal/store"
 )
 
-// Options says what to index.
+// Options says what to index and where to write it.
 type Options struct {
-	Dir      string   // module root: the folder holding go.mod
-	Patterns []string // package patterns; nil or empty means "./..."
+	Dir       string   // module root: the folder holding go.mod
+	Patterns  []string // package patterns; nil or empty means "./..."
+	IndexPath string   // where to write the index; "" means store.DefaultPath(Dir)
 }
 
-// Result is what an index run produced: the loaded packages, their facts and the global rows. Step 5 adds the
-// written index.
+// Result is what an index run produced: the loaded packages, their facts and the global rows, all written to
+// IndexPath.
 type Result struct {
+	IndexPath  string               // where the index was written
 	Load       load.Result          // the packages loaded, each with its status
 	Facts      []model.PackageFacts // index for index with Load.Packages
 	Implements []model.Implements   // implements and dispatch rows, from every package at once
@@ -63,12 +68,19 @@ func (r Result) Links() (implements, dispatches int) {
 	return implements, dispatches
 }
 
-// Index runs the pipeline over the module at opts.Dir: load, extract every package in parallel, then link all
-// of them. Store is added here by step 5.
+// Index runs the pipeline over the module at opts.Dir: load, extract every package in parallel, link all of
+// them, then write the index, replacing any index already at the path.
 func Index(ctx context.Context, opts Options) (Result, error) {
 	patterns := opts.Patterns
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
+	}
+	indexPath := opts.IndexPath
+	if indexPath == "" {
+		var err error
+		if indexPath, err = store.DefaultPath(opts.Dir); err != nil {
+			return Result{}, err
+		}
 	}
 	start := time.Now()
 	loaded, err := load.Load(ctx, opts.Dir, patterns)
@@ -80,8 +92,30 @@ func Index(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, err
 	}
 	rows, external := link.Implements(loaded.Packages, loaded.InModule())
-	return Result{Load: loaded, Facts: facts, Implements: rows, ExternalLinks: external, Elapsed: time.Since(start)},
-		nil
+	res := Result{IndexPath: indexPath, Load: loaded, Facts: facts, Implements: rows, ExternalLinks: external}
+	if err := store.Write(indexPath, res.index()); err != nil {
+		return Result{}, err
+	}
+	res.Elapsed = time.Since(start)
+	return res, nil
+}
+
+// index gathers what store writes.
+func (r Result) index() model.Index {
+	idx := model.Index{Module: r.Load.Module, Root: r.Load.Root, IndexedAt: time.Now(), Facts: r.Facts, Implements: r.Implements}
+	for _, p := range r.Load.Packages {
+		idx.Packages = append(idx.Packages, model.Package{Path: p.Path, Name: p.Name, Dir: p.Dir,
+			Status: string(p.Status), Errors: p.Errors})
+		for _, f := range p.Files {
+			file := model.File{Path: f.Path, Pkg: p.Path, Hash: f.Hash, Size: f.Size}
+			if !f.ModTime.IsZero() {
+				file.MTime = f.ModTime.UnixNano()
+			}
+			idx.Files = append(idx.Files, file)
+		}
+	}
+	slices.SortFunc(idx.Files, func(a, b model.File) int { return strings.Compare(a.Path, b.Path) })
+	return idx
 }
 
 // extractAll runs extract on every package, at most one goroutine per CPU. Each goroutine writes only its own

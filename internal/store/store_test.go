@@ -164,12 +164,28 @@ func TestNoSideFiles(t *testing.T) {
 	if got := entries(t, dir); !slices.Equal(got, []string{"index.db"}) {
 		t.Errorf("while open for reading, folder holds %v, want only index.db", got)
 	}
+	if _, err := db.Exec(`DELETE FROM meta`); err == nil || !strings.Contains(err.Error(), "readonly") {
+		t.Errorf("a write through the read-only open gave %v, want a readonly error", err)
+	}
 	db.Close()
 	if got := entries(t, dir); !slices.Equal(got, []string{"index.db"}) {
 		t.Errorf("folder holds %v, want only index.db", got)
 	}
-	if _, err := db.Exec(`DELETE FROM meta`); err == nil {
-		t.Error("the read-only open allowed a write")
+}
+
+// TestOddPath writes and reads an index in a folder whose name holds '?' and '#', which a plain file name would
+// cut short (fileURI).
+func TestOddPath(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a?b#c")
+	path := filepath.Join(dir, "index.db")
+	if err := Write(path, sample()); err != nil {
+		t.Fatal(err)
+	}
+	if got := dump(t, path); got != sampleDump {
+		t.Errorf("dump:\n%s\nwant the sample", got)
+	}
+	if got := entries(t, dir); !slices.Equal(got, []string{"index.db"}) {
+		t.Errorf("folder holds %v, want only index.db", got)
 	}
 }
 

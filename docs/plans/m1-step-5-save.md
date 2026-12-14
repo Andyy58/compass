@@ -1,6 +1,6 @@
 # M1 step 5 — Save
 
-**Status: approved 2026-12-14; building commit 1.**
+**Status: commits 0–3 built and reviewed; commit 4 approved 2026-12-14, building.**
 
 ## Goal
 
@@ -124,6 +124,51 @@ uncommitted for the owner to review before the next one starts.
 | 1 | `model.Package`, `model.File`, `model.Index`; `load` records file facts; load test | ~60 | load test | The inputs `store` needs, reviewed apart from SQL |
 | 2 | `store`: schema, `Write`, `Dump`, `DefaultPath`; the four store tests | ~180 | store tests | All SQL in one diff, tested without the pipeline |
 | 3 | `indexer` builds the `Index` and writes it; `--index`; Dump goldens replace the four old goldens; the check by `sqlite3`; x/tools timings; tick step 5; move this plan to `done/` | ~70 | the step check plus timed runs | Wiring and scale, as in steps 2–4 |
+| 4 | `store` updates `index.db` in place with WAL (below); the tests and docs that change with it; move this plan to `done/` | ~70–90 | store tests, goldens unchanged, the step check, x/tools timings | Changes only how `store` writes, after the pipeline's output is settled and reviewed |
+
+## Commit 4: in-place updates with WAL (owner, 2026-12-14)
+
+Replaces decision 1. M3 will write only the packages that changed, and step 6's readers are built against the
+final storage, so the switch happens now rather than in M3.
+
+**What changes**
+
+- `replacePackage(tx, facts)`: delete the package's rows (`symbols WHERE pkg = ?`, `uses WHERE owner_pkg = ?`;
+  its search rows from step 7), then insert its new ones. M3 calls it for the changed packages only.
+- `Write(path, idx)` opens or creates `index.db` itself with `_pragma=journal_mode(WAL)` and `busy_timeout`.
+  One transaction: create the tables if missing; delete the rows of packages no longer in `idx`; call
+  `replacePackage` for every package; rewrite `meta`, `packages`, `files` and `implements` whole; commit. A
+  failure rolls back and leaves the previous index as it was. No temp file, no rename.
+- Schema version mismatch: drop and recreate the tables inside that transaction. Never delete or rename the file:
+  that is the hazard of decision 1, with readers holding it open.
+- Readers (`Dump` now, step 6 later): `mode=ro` without `immutable=1`, since the file now changes. `Dump` runs
+  all its queries in one read transaction, so it sees one version; step 6 uses one short read transaction per
+  query, so checkpoints are never held back.
+- Indexes stay on the tables permanently (created with them), so they are no longer built after the inserts.
+
+**Tests:** round trip as now. Replace: a second full index over an existing one gives the same Dump; a write
+that fails partway (a duplicate symbol ID) rolls back to the previous index. Concurrent: a reader that holds a
+read transaction while a writer replaces the index sees only the old index, and a new one sees only the new.
+Schema bump: an index with another `schema_version` is rebuilt in place. A package removed from the module
+loses its rows. Side files: in WAL mode `-wal` and `-shm` beside `index.db` are expected; the test instead
+checks the header says WAL (bytes 18–19 = 2) and that no temp file is left.
+
+**Docs:** rewrite decision 1 and the M3 entry in decisions.md as one decision (in-place updates with WAL: why,
+and the rejected rename-replace and per-package shard files); design.md § Step 5 and M3; ARCHITECTURE.md § Data
+on disk; store's doc.go; gotchas.md (keep the `file:` URI note; add "keep read transactions short, or
+checkpoints stall and the WAL grows").
+
+**Open questions**
+
+1. *Full-index cost.* Inserting with the indexes already in place is slower than building them after. Measure on
+   x/tools (now ~435 ms warm in all). If it costs much more than ~100 ms, a full index could drop the four
+   indexes, insert, and recreate them, inside the same transaction. Recommend: measure first, add that only if
+   needed.
+2. *Read-only readers and WAL.* A `mode=ro` reader of a WAL database needs the `-shm` file to exist or be
+   creatable. The cache folder is the user's own and writable, so this holds. Recommend: keep `mode=ro` and
+   note it in gotchas.md, rather than opening readers read-write with `query_only`.
+3. *Two writers at once* (two `compass index` runs, or M4's daemon and a manual run): `busy_timeout` makes the
+   second wait for the first's transaction. Recommend 5 s, then fail with a clear error.
 
 ## Not in this step
 
@@ -132,6 +177,17 @@ writes (M3); `is_test` columns (test files are not indexed in M1).
 
 ## Log
 
+- 2026-12-14: pre-PR review (Opus and Codex). Fixed: a field and method of one name, or an interface method
+  written twice, gave two rows with one ID and failed the whole write (extract keeps the first); a file's time
+  taken after its bytes could hide a save made during the load (a time from during the load is now 0, unknown);
+  a `?` in the index path made the writer publish an empty index (store opens `file:` URIs throughout); the
+  read-only test wrote to a closed handle; stale docs (owner_pkg, goldens, edge columns, is_test, determinism,
+  body words). Simplified the inserts and Dump's scan. The step check gives the same row; x/tools ~435 ms warm.
+- 2026-12-14: commit 3 built; step done. `compass index -index …/shop.db testdata/shop`, then the step's query in
+  `sqlite3` prints `example.com/shop/api#Server.HandleLogin|16|call`; journal mode `delete`, no side files.
+  The automated form of the check reads the uses table from `Dump` (`TestShopUsesOfParse`), since only `store`
+  may run SQL. x/tools: ~460 ms warm with the write (step 4: ~320 ms), a 21 MB index. This repo: 229 symbols,
+  667 uses, 170 ms.
 - 2026-12-14: commit 2 built: schema version 1, `Write` (temp file, one transaction, indexes, rename),
   `Dump`, `DefaultPath`. The no-WAL test reads the file header (bytes 18–19), since an immutable reader does not
   report WAL and the -wal file is gone once the writer closes.

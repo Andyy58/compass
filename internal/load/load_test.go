@@ -23,20 +23,22 @@ func TestLoadShop(t *testing.T) {
 	if res.Module != "example.com/shop" {
 		t.Errorf("Module = %q, want example.com/shop", res.Module)
 	}
-	want := []Package{
-		{Path: "example.com/shop/api", Name: "api", Dir: "api", Files: files("api/handler.go")},
-		{Path: "example.com/shop/auth", Name: "auth", Dir: "auth", Files: files("auth/store.go", "auth/token.go")},
-		{Path: "example.com/shop/cmd/server", Name: "main", Dir: "cmd/server", Files: files("cmd/server/main.go")},
-		{Path: "example.com/shop/db", Name: "db", Dir: "db", Files: files("db/store.go")},
+	want := []struct {
+		Path, Name, Dir string
+		Files           []string
+	}{
+		{"example.com/shop/api", "api", "api", []string{"api/handler.go"}},
+		{"example.com/shop/auth", "auth", "auth", []string{"auth/store.go", "auth/token.go"}},
+		{"example.com/shop/cmd/server", "main", "cmd/server", []string{"cmd/server/main.go"}},
+		{"example.com/shop/db", "db", "db", []string{"db/store.go"}},
 	}
 	if len(res.Packages) != len(want) {
 		t.Fatalf("got %d packages %v, want %d", len(res.Packages), paths(res), len(want))
 	}
 	for i, w := range want {
 		got := res.Packages[i]
-		if got.Path != w.Path || got.Name != w.Name || got.Dir != w.Dir || !slices.Equal(got.FilePaths(), w.FilePaths()) {
-			t.Errorf("package %d = {%s %s %s %v}, want {%s %s %s %v}",
-				i, got.Path, got.Name, got.Dir, got.FilePaths(), w.Path, w.Name, w.Dir, w.FilePaths())
+		if got.Path != w.Path || got.Name != w.Name || got.Dir != w.Dir || !slices.Equal(got.FilePaths(), w.Files) {
+			t.Errorf("package %d = {%s %s %s %v}, want %v", i, got.Path, got.Name, got.Dir, got.FilePaths(), w)
 		}
 		if got.Status != StatusOK || len(got.Errors) != 0 {
 			t.Errorf("%s: status %s, errors %v; want ok with no errors", got.Path, got.Status, got.Errors)
@@ -89,15 +91,6 @@ func TestInModuleAfterSubsetLoad(t *testing.T) {
 			t.Errorf("InModule(%q) = %v, want %v", path, !want, want)
 		}
 	}
-}
-
-// files makes File values with only their paths set, for comparing by path.
-func files(paths ...string) []File {
-	out := make([]File, len(paths))
-	for i, p := range paths {
-		out[i] = File{Path: p}
-	}
-	return out
 }
 
 // TestLoadShopFileFacts checks each file's size and hash against the file on disk, and that it has a time.

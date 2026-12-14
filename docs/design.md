@@ -285,12 +285,12 @@ are dropped and counted (decisions.md, 2026-12-13).
 
 | Table | One row per |
 |---|---|
-| `meta` | setting (schema version, module, indexed time) |
-| `packages` | package (path, dir, status, errors) |
+| `meta` | setting (schema version, module, root, indexed time) |
+| `packages` | package (path, name, dir, status, errors) |
 | `files` | file (path, pkg, hash, size, mtime) |
 | `symbols` | symbol |
-| `uses` | use (indexes on `from` and `to`) |
-| `implements` | implements / dispatch fact |
+| `uses` | use (indexes on `from_id` and `to_id`) |
+| `implements` | implements / dispatch fact (indexes on `from_id` and `to_id`) |
 | `symbols_fts` | search document (FTS5); added in Step 7 |
 
 **How it works:** create a uniquely named temp file beside `index.db` → create tables → one transaction inserting everything → commit → create indexes → close → rename to `index.db` (atomic: readers see old or new, never half). Rollback journal, not WAL: renaming over an open WAL database can corrupt it, and nothing writes `index.db` in place; readers open it read-only with `immutable=1` (decisions.md, 2026-12-14). Driver: `modernc.org/sqlite` (pure Go). Edge columns are `from_id` / `to_id`.
@@ -370,7 +370,8 @@ write per-task rows + averages + config hash
 
 ## M1 open decisions
 
-- Index test files in v1? (M1: `Tests: false`; schema has `is_test`.)
+- Index test files in v1? (M1: `Tests: false`; the schema has no `is_test` yet, so including tests means a schema
+  bump.)
 - "Find references" as a 7th tool or an option on `symbol`?
 - Store method sets (`method_sets` table) so Step 4 can rerun from the database. Direction settled (decisions.md, 2026-12-11): storing them is where this ends up; Step 4 uses `types.Implements` on loaded packages in M1. The summaries-only reload was measured in step 4 and is barely faster than a full load and misses cross-package matches, so M3 stores method sets (gopls-style fingerprints and bit masks), tested against `types.Implements`.
 - Hub interfaces: skip empty interfaces (decided); stdlib interfaces like `fmt.Stringer` don't count in M1
@@ -397,8 +398,13 @@ write per-task rows + averages + config hash
 - Detect changed files by hash; map to packages.
 - Invalidation: a package's symbols depend on its own files; its uses also depend on imported packages' exported API. **Early cutoff:** if a package's exported-API hash is unchanged (body-only edit), importers aren't redone.
 - Rerun Steps 2–3 for affected packages only; in one transaction delete `WHERE owner_pkg = X` and insert new rows; rerun Step 4 if method sets changed; re-embed only changed symbols.
+- Update `index.db` in place in WAL mode (not rename-replace); readers use one short read transaction per query (decisions.md, 2026-12-14).
 - Keep last good data for packages that stop compiling.
 - Bulk changes (checkout, go.mod edit) above a threshold → full rebuild.
+- *Idea, not decided:* the index follows the working tree, not git, so a branch switch is just many file changes.
+  Facts could be cached per package by a content key (its file hashes plus its dependencies' export data), so
+  switching back to a branch indexed before reuses them instead of re-extracting. Only if M3/M4 measurements show
+  branch switches are slow.
 - Differential test: random edit sequences, incremental index must equal full rebuild.
 - Keep one large repo as a smoke test from here on.
 
