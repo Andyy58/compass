@@ -97,22 +97,23 @@ func (w *walker) inModule(id model.SymbolID) bool {
 // specValue returns the value that name i of a var or const spec is set to, for its uses and body words, or
 // nil. In `var a, b = f(), g()` value i belongs to name i; a single value for several names (`var a, b = f()`)
 // belongs to all of them. A blank name has no symbol, so its value belongs to nobody. In broken code where the
-// counts don't match (`var a, b, c = f(), g()`, `const A, B = Max`), value i still goes to name i and nothing
-// else is shared.
+// counts don't match (`var a, b, c = f(), g()`, `const A, B = Max`, `var a, b, c = pair()`), value i still
+// goes to name i and nothing else is shared.
 func (w *walker) specValue(vs *ast.ValueSpec, i int) ast.Expr {
 	switch {
 	case i < len(vs.Values):
 		return vs.Values[i]
-	case len(vs.Values) == 1 && w.multiValue(vs.Values[0]):
+	case len(vs.Values) == 1 && w.hasValue(vs.Values[0], i):
 		return vs.Values[0]
 	}
 	return nil
 }
 
-// multiValue reports whether e has several values, like a call returning (a, b).
-func (w *walker) multiValue(e ast.Expr) bool {
-	_, ok := w.info.TypeOf(e).(*types.Tuple)
-	return ok
+// hasValue reports whether e, an expression with several values like a call returning (a, b), has a value
+// at index i.
+func (w *walker) hasValue(e ast.Expr, i int) bool {
+	t, ok := w.info.TypeOf(e).(*types.Tuple)
+	return ok && i < t.Len()
 }
 
 // allBlank reports whether a field list entry has names and all of them are _. An embedded field has none.

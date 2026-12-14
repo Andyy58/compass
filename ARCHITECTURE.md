@@ -18,7 +18,7 @@ compass eval    indexer + query, scored on data (never on rendered text)
 |---|---|---|
 | `internal/model` | Plain data types shared by everything: `SymbolID`, `Symbol`, `Use`, `PackageFacts`, kinds | logic; any `go/*` analyzer type |
 | `internal/load` | Wraps `go/packages`: a folder and package list in, loaded packages with a status out | extraction, storage |
-| `internal/extract` | One loaded package in, its `PackageFacts` out. Pure: same input, same output | reading other packages' results; I/O |
+| `internal/extract` | One loaded package and the module's package set in, its `PackageFacts` out. Pure: same input, same output | reading other packages' results; I/O |
 | `internal/link` | The global pass: implements and dispatch rows across all packages | per-package facts |
 | `internal/store` | SQLite: schema, full write (temp file + rename), reads, `Dump` | analyzer types |
 | `internal/indexer` | The order of the pipeline steps. The only package that knows it | query logic |

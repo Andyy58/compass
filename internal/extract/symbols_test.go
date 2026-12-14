@@ -203,6 +203,10 @@ var A, B, C = f(), g() // more names than values
 
 const Max = 1
 const D, E = Max // one single value for two names
+
+func pair() (int, int) { return 0, 0 }
+
+var P, Q, R = pair() // two values for three names
 `,
 		"gen.go": `package m
 
@@ -251,8 +255,13 @@ func G() {}
 			t.Errorf("missing use %s", want)
 		}
 	}
-	if uses["example.com/m#E → example.com/m#Max"] {
-		t.Error("E has no value but got a use of Max")
+	for _, bad := range []string{"example.com/m#E → example.com/m#Max", "example.com/m#R → example.com/m#pair"} {
+		if uses[bad] {
+			t.Errorf("use %s, but that name has no value", bad)
+		}
+	}
+	if !uses["example.com/m#Q → example.com/m#pair"] {
+		t.Error("missing use example.com/m#Q → example.com/m#pair")
 	}
 	// A //line directive must not move the row's lines out of its own file.
 	if g := rows["example.com/m#G"]; g.File != "gen.go" || g.StartLine != 4 {

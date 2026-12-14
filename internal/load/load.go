@@ -34,17 +34,15 @@ type Result struct {
 	Module   string    // module path from go.mod, e.g. "example.com/shop"
 	Root     string    // absolute, cleaned module root
 	Packages []Package // packages of this module only, sorted by Path
+
+	members map[string]bool // import paths of every package of the module, loaded or not
 }
 
-// InModule returns a test for whether an import path is one of r's packages. Use it, not the module path as a
-// prefix: a nested module (its own go.mod, go.opentelemetry.io/otel/trace inside otel) shares the prefix but
-// is a dependency. It knows only the packages r loaded, so after loading a subset of patterns it is partial.
+// InModule returns a test for whether an import path is a package of the module, whichever patterns were
+// loaded. Use it, not the module path as a prefix: a nested module (its own go.mod,
+// go.opentelemetry.io/otel/trace inside otel) shares the prefix but is a dependency.
 func (r Result) InModule() func(pkgPath string) bool {
-	paths := make(map[string]bool, len(r.Packages))
-	for _, p := range r.Packages {
-		paths[p.Path] = true
-	}
-	return func(pkgPath string) bool { return paths[pkgPath] }
+	return func(pkgPath string) bool { return r.members[pkgPath] }
 }
 
 // Package is one loaded package of the module, with paths relative to Result.Root.
@@ -89,14 +87,36 @@ func Load(ctx context.Context, dir string, patterns []string) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("load %s: %w", root, err)
 	}
-	res := Result{Module: module, Root: root}
+	res := Result{Module: module, Root: root, members: map[string]bool{}}
 	for _, p := range pkgs {
 		if inModule(p, module) {
 			res.Packages = append(res.Packages, convert(p, root, module, srcs))
+			res.members[p.PkgPath] = true
 		}
 	}
 	slices.SortFunc(res.Packages, func(a, b Package) int { return strings.Compare(a.Path, b.Path) })
+	if !slices.Equal(patterns, []string{"./..."}) {
+		if err := addMembers(ctx, root, module, res.members); err != nil {
+			return Result{}, err
+		}
+	}
 	return res, nil
+}
+
+// addMembers adds the import path of every package of the module to members, for a load of only some of
+// them. It asks for names and modules only, so nothing is parsed or type-checked.
+func addMembers(ctx context.Context, root, module string, members map[string]bool) error {
+	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedModule, Context: ctx, Dir: root}
+	pkgs, err := packages.Load(cfg, "./...")
+	if err != nil {
+		return fmt.Errorf("list %s: %w", root, err)
+	}
+	for _, p := range pkgs {
+		if inModule(p, module) {
+			members[p.PkgPath] = true
+		}
+	}
+	return nil
 }
 
 // readModulePath returns the module path declared in root's go.mod.

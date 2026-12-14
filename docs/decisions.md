@@ -168,12 +168,13 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
 - `iface_call` is decided from the called method object (declared in an interface, or a type parameter's
   constraint), not from `Selections[sel].Recv()`: through an embedded interface field (`s.Get` on
   `struct{ auth.Store }`) the receiver is the struct, but the call dispatches through the interface.
-- In `var a, b = f(), g()` value *i* belongs to name *i*; a single multi-value call belongs to every name; uses
-  under a blank `_` are dropped, since there is no symbol to own them.
+- In `var a, b = f(), g()` value *i* belongs to name *i*; a single multi-value call belongs to every name it has
+  a value for; uses under a blank var or const name `_` are dropped, since there is no symbol to own them. A
+  blank struct field (`_ noCopy`) has no row either, so its type's uses belong to the struct.
 - One row per occurrence, duplicates allowed: M2 uses the counts as edge weights.
 - Uses of symbols outside the module are dropped and counted per package; the index summary shows the count. "In
-  the module" means one of the packages `load` found (`load.Result.InModule`), not the module path as a prefix:
-  a nested module with its own go.mod is a dependency.
+  the module" means a package of the module (`load.Result.InModule`, which lists all of them even after loading
+  only some), not the module path as a prefix: a nested module with its own go.mod is a dependency.
 - Body words are a field on `Symbol`; step 5 writes them to the search table, not the symbols table.
 - One splitter for identifiers, string literals and comments: on anything not a letter or digit, then on case
   changes (`"JSONDecoder failed"` → `json decoder failed`). The plan first split literals and comments on

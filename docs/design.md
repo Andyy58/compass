@@ -151,7 +151,7 @@ Only units worth reading on their own get a search document: functions, methods,
 | path_words | package path **minus module prefix** + file base name (`auth token`) | 1 |
 | signature | declaration line | 2 |
 | doc | comment directly above; for structs/interfaces also their fields'/methods' names + comments | 3 |
-| body_words | identifiers + string literals + comments inside the body, split (on punctuation, then case changes, the same for all three), lowercased, noise dropped (`err`, `nil`, single letters, `true`/`false`); repeats kept for now | 1 |
+| body_words | identifiers + string literals + comments inside the body, split (on punctuation, then case changes, the same for all three), lowercased, noise dropped (`err`, `nil`, single letters, digit-only words, `true`/`false`); repeats kept for now | 1 |
 
 `body_words` for a var/const = its initializer (`errors.New("token not found")` → `errors new token not found`). Structs/interfaces have none. Body words are BM25-only (M2 vectors embed real source text). The FTS table can be contentless since it's never displayed.
 
@@ -237,7 +237,7 @@ also add string literals and comments inside the body to body words
 Notes:
 - The lookup is a table read; the analyzer already did the work during Step 1.
 - Uses into other packages need nothing from those packages: the ID is built from the object.
-- Calls into the standard library / dependencies are dropped and counted.
+- Uses of the standard library / dependencies (calls, types, vars) are dropped and counted.
 - Anonymous functions are walked as part of their enclosing symbol.
 - Broken code: a name with no lookup entry is skipped (no row).
 - `iface_call` is read from the method object, not `Selections`: through an embedded interface field the

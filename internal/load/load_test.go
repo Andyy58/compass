@@ -69,6 +69,26 @@ func TestLoadShopResolvesAcrossPackages(t *testing.T) {
 
 // TestLoadShopSources checks that each syntax tree comes with the bytes it was parsed from, named relative to
 // the root, in Syntax order (which follows CompiledGoFiles).
+// TestInModuleAfterSubsetLoad checks that module membership covers packages a subset load did not load.
+func TestInModuleAfterSubsetLoad(t *testing.T) {
+	res, err := Load(context.Background(), "../../testdata/shop", []string{"./api"})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(res.Packages) != 1 {
+		t.Fatalf("loaded %d packages, want only api", len(res.Packages))
+	}
+	in := res.InModule()
+	for path, want := range map[string]bool{
+		"example.com/shop/api": true, "example.com/shop/auth": true, "example.com/shop/db": true,
+		"example.com/shop/nope": false, "fmt": false,
+	} {
+		if in(path) != want {
+			t.Errorf("InModule(%q) = %v, want %v", path, !want, want)
+		}
+	}
+}
+
 func TestLoadShopSources(t *testing.T) {
 	res, err := Load(context.Background(), "../../testdata/shop", []string{"./..."})
 	if err != nil {

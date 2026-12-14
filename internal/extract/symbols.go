@@ -13,8 +13,8 @@ import (
 // Package returns p's facts: one symbol row for every top-level function, method, type, var and const of
 // the module, every field of its named structs and every method written in its named interfaces, sorted by
 // ID; and each symbol's uses of other symbols of the module (see usesOf). inModule reports whether an import
-// path is a package of the module (load.Result.InModule); uses of symbols in other packages are counted, not
-// kept. A package with no type information gives no rows.
+// path is a package of the module (load.Result.InModule); uses of symbols in packages it rejects are counted,
+// not kept. A package with no type information gives no rows.
 func Package(p load.Package, inModule func(pkgPath string) bool) model.PackageFacts {
 	facts := model.PackageFacts{Package: p.Path}
 	if p.Pkg == nil || p.Pkg.TypesInfo == nil {
@@ -154,23 +154,13 @@ func (w *walker) typeSpec(d *ast.GenDecl, ts *ast.TypeSpec, s srcFile) {
 		w.usesOf(id, s, ts.Type)
 		return
 	}
-	// Members with a row record their own uses. What has no row belongs to the type: a blank field's type
-	// (`_ noCopy`), and an interface's embedded interfaces and type terms.
 	switch t := ast.Unparen(ts.Type).(type) {
 	case *ast.StructType:
 		for _, f := range t.Fields.List {
-			if allBlank(f.Names) {
-				w.usesOf(id, s, f.Type)
-				continue
-			}
 			w.field(id, f, s)
 		}
 	case *ast.InterfaceType:
 		for _, f := range t.Methods.List {
-			if len(f.Names) == 0 {
-				w.usesOf(id, s, f.Type)
-				continue
-			}
 			w.ifaceMethod(id, f, s)
 		}
 	default:
@@ -191,8 +181,13 @@ func member(parent model.SymbolID, kind model.Kind, f *ast.Field, s srcFile) mod
 	return row
 }
 
-// field adds one row per name f declares in a struct; an embedded field is named by its type.
+// field adds one row per name f declares in a struct, with its uses; an embedded field is named by its type.
+// A blank field (`_ noCopy`) has no row, so its type's uses belong to the struct.
 func (w *walker) field(parent model.SymbolID, f *ast.Field, s srcFile) {
+	if allBlank(f.Names) {
+		w.usesOf(parent, s, f.Type)
+		return
+	}
 	typ := s.nodeCode(f.Type)
 	if f.Tag != nil {
 		typ += " " + f.Tag.Value
@@ -219,8 +214,12 @@ func (w *walker) field(parent model.SymbolID, f *ast.Field, s srcFile) {
 // ifaceMethod adds a row for a method written in an interface; embedded interfaces and type-set terms
 // have no name and are skipped.
 func (w *walker) ifaceMethod(parent model.SymbolID, f *ast.Field, s srcFile) {
+	if len(f.Names) == 0 { // an embedded interface or type term: no row, so its uses belong to the interface
+		w.usesOf(parent, s, f.Type)
+		return
+	}
 	ft, isFunc := f.Type.(*ast.FuncType)
-	if len(f.Names) == 0 || !isFunc {
+	if !isFunc {
 		return
 	}
 	name := f.Names[0]

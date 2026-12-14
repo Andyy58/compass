@@ -36,6 +36,7 @@ func splitWords(text string) []string {
 
 // wordStart reports whether a new word starts at rs[i]: an upper-case letter after a lower-case letter or a
 // digit (userID, sha256Sum), or the last capital of an acronym followed by lower case (HTTPServer → Server).
+// A lone s after an acronym is its plural, not a word: IDs → ids, URLsByHost → urls by host.
 func wordStart(rs []rune, i int) bool {
 	if !unicode.IsUpper(rs[i]) {
 		return false
@@ -44,7 +45,11 @@ func wordStart(rs []rune, i int) bool {
 	if unicode.IsLower(prev) || unicode.IsDigit(prev) {
 		return true
 	}
-	return unicode.IsUpper(prev) && i+1 < len(rs) && unicode.IsLower(rs[i+1])
+	if !unicode.IsUpper(prev) || i+1 >= len(rs) || !unicode.IsLower(rs[i+1]) {
+		return false
+	}
+	plural := rs[i+1] == 's' && (i+2 == len(rs) || !unicode.IsLower(rs[i+2]))
+	return !plural
 }
 
 // bodyNoise holds words too common in Go bodies to help a search.

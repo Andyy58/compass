@@ -1,14 +1,11 @@
 package extract
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/andyy58/compass/internal/load"
 
 	"github.com/andyy58/compass/internal/model"
 )
@@ -79,14 +76,11 @@ func TestNestedModuleIsExternal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res, err := load.Load(context.Background(), dir, []string{"./..."})
-	if err != nil {
-		t.Fatal(err)
+	all := extractAll(t, dir)
+	if len(all) != 1 {
+		t.Fatalf("extracted %d packages, want only example.com/m", len(all))
 	}
-	if len(res.Packages) != 1 {
-		t.Fatalf("loaded %d packages, want only example.com/m", len(res.Packages))
-	}
-	facts := Package(res.Packages[0], res.InModule())
+	facts := all[0]
 	if len(facts.Uses) != 0 || facts.ExternalUses != 1 {
 		t.Errorf("uses %v, %d external; want none kept and sub.Run counted", facts.Uses, facts.ExternalUses)
 	}

@@ -149,6 +149,10 @@ reuses the splitter); finer `how` roles (read/write/type mention, deferred by th
 
 ## Log
 
+- 2026-12-13: pre-PR review (Codex gpt-6.3-astra and Claude Opus, all three reviewers each): module
+  membership no longer depends on which patterns were loaded, plural acronyms split as one word (`IDs` → `ids`),
+  a multi-value initializer is shared only with names it has a value for, blank-field and embedded-member uses
+  moved into `field`/`ifaceMethod`, docs updated.
 - 2026-12-13: commit 3 built; step done. `compass index testdata/shop` prints `example.com/shop: 4 packages (4 ok),
   20 symbols, 32 uses (7 external dropped)`, and the HandleLogin test passes. x/tools v0.52.0: 9,428 symbols,
   57,579 uses (27,001 external dropped) in ~315 ms warm (step 2: 287 ms). Extraction alone went from 2–4 ms to
