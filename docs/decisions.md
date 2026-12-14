@@ -157,6 +157,12 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   but we can follow its design.
 - **Step 4's plan:** use A (or C) in M1; measure C's summaries-only load on a large repo; test B against
   `types.Implements` as the oracle.
+- **Shape of B** (2026-12-13): follow gopls's global implementations index
+  (`golang.org/x/tools/gopls/internal/cache/methodsets`). Each method gets a fingerprint, a string of its name
+  and full type such that equal fingerprints mean identical method types. Each fingerprint is hashed to one bit
+  of a `uint64`, and a method set's mask is the OR of its bits. "Could T implement I" is then a subset check
+  (`I_mask & T_mask == I_mask`) followed by an exact fingerprint comparison. Its design notes (go.dev/cl/452060)
+  say one 64-bit mask is already effective. `types.Implements` stays the test oracle.
 
 ## 2026-12-13 — Uses and body words (M1 step 3)
 
@@ -180,3 +186,23 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   changes (`"JSONDecoder failed"` → `json decoder failed`). The plan first split literals and comments on
   punctuation only; one rule is simpler and finds camel-case names quoted in messages and comments.
 - Goldens become one per fixture (`*.facts.golden`), each symbol's block listing its uses and body words.
+
+## 2026-12-13 — Implements and dispatch (M1 step 4)
+
+- `link` imports `extract` and uses its exported ID builder, so dispatch targets get exactly the IDs `extract`
+  gave the methods (promotion, `Origin`, duplicate declarations). Rejected: a separate ID package, which would be
+  one more package allowed to hold analyzer objects.
+- Only module interfaces and module types. Skipped: empty interfaces, constraint interfaces (not method sets),
+  generic interfaces (they match nothing until instantiated; tech debt), aliases (they repeat their target).
+  Generic types are kept. Interfaces from outside the module are left out: calls to them are dropped in step 3,
+  so their dispatch rows would join nothing.
+- A dispatch row starts from the interface method object's ID (the interface that declares the method, as
+  calls resolve in step 3) and ends at the method that runs, promoted or not. A struct that embeds an interface
+  implements it but gets no dispatch row (the target is abstract). Targets outside the module are dropped and
+  counted. Rows are de-duplicated.
+- No flag for "only `*T` implements". One row type, `model.Implements{Rel, From, To}`, for both kinds.
+- Candidates come from a method-name index built from the start, as in x/tools' CHA
+  (`go/callgraph/internal/chautil`): each type's `*T` method set keyed by `types.Func.Id()` (unexported names
+  carry their package, so they never collide), then `types.Implements` confirms.
+- `link` has its own goldens (`*.links.golden`): goldens belong to the producing package, and `extract`'s tests
+  cannot import `link`.

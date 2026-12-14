@@ -40,7 +40,7 @@ rules about them are under [Other enforced rules](#other-enforced-rules).
 model       →
 load        → model
 extract     → model, load
-link        → model, load
+link        → model, load, extract
 store       → model
 indexer     → model, load, extract, link, store
 graph       → model, store

@@ -259,18 +259,23 @@ Notes:
 
 **Build:** a pass after all packages, connecting interface methods to the methods that can actually run.
 
-**How it works:** nothing in Go code states "T implements I", and the analyzer keeps no such table, so we ask for each pair:
+**How it works:** nothing in Go code states "T implements I", and the analyzer keeps no such table, so we ask for each likely pair:
 
 ```
-for each interface I (skip if it requires no methods):
-    for each named non-interface type T:
+index: each module type's methods (from *T's method set), keyed by method Id → the types that have it
+for each module interface I (skip if it requires no methods, is a constraint, or is generic):
+    for each module type T (not an alias) listed under every one of I's method Ids:
         if types.Implements(T, I) or types.Implements(*T, I):
             row: T implements I
             for each method M that I requires:
-                row: I.M dispatches_to T.M
+                row: M dispatches_to the method T runs for it (skip if that is itself abstract)
 ```
 
-`types.Implements` computes the answer on request (a method-list comparison, not a table read). It needs full method sets: embedded interfaces, both `T` and `*T`, methods promoted from embedded types in other packages, and signatures resolved across packages. In M3 the plan is to store these method sets with comparable fingerprints (decisions.md, 2026-12-11), with `types.Implements` as the test oracle. Cost is types × interfaces; if needed, prefilter on matching method names. These rows are global (`owner_pkg = ''`).
+M is the method object as calls resolve to it (declared on the embedded interface, if it came from one); a
+promoted method's target is the embedded type's method. Rows are de-duplicated, and targets outside the module
+are dropped and counted (decisions.md, 2026-12-13).
+
+`types.Implements` computes the answer on request (a method-list comparison, not a table read). It needs full method sets: embedded interfaces, both `T` and `*T`, methods promoted from embedded types in other packages, and signatures resolved across packages. In M3 the plan is to store these method sets with comparable fingerprints (decisions.md, 2026-12-11), with `types.Implements` as the test oracle. The method-Id index keeps `types.Implements` to the types that have every method name an interface needs, as x/tools' CHA does. These rows are global (`owner_pkg = ''`).
 
 **Check:** 2 implements rows (`MemStore`, `DBStore` → `Store`) and 2 dispatch rows (`Store.Get` → `MemStore.Get`, `DBStore.Get`).
 
@@ -368,7 +373,8 @@ write per-task rows + averages + config hash
 - Index test files in v1? (M1: `Tests: false`; schema has `is_test`.)
 - "Find references" as a 7th tool or an option on `symbol`?
 - Store method sets (`method_sets` table) so Step 4 can rerun from the database. Direction settled (decisions.md, 2026-12-11): storing them is where this ends up; Step 4 uses `types.Implements` on loaded packages in M1, measures a summaries-only reload on a large repo, and later stored method sets are tested against `types.Implements`.
-- Hub interfaces: skip empty interfaces (decided); whether stdlib interfaces like `fmt.Stringer` count.
+- Hub interfaces: skip empty interfaces (decided); stdlib interfaces like `fmt.Stringer` don't count in M1
+  (decided 2026-12-13: only module interfaces).
 - External callees: drop and count (M1) vs stub nodes later.
 - Token budgets and exact output format per tool.
 - Symbol ID edge cases: generics (`Origin()`), multiple `init` per package.

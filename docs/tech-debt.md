@@ -13,5 +13,8 @@ One line each: what the shortcut is, and what would retire it. Remove the line w
 - Import cycles, and packages whose files declare different package names but still return syntax trees, may be
   given `ok`/`type_errors` instead of `load_failed` (their errors still show with `-v`) → add a fixture and a
   rule if a real repo hits one.
+- Generic interfaces (`Getter[T]`) get no implements or dispatch rows: they match nothing until instantiated →
+  match by instantiating each against candidate types' method signatures (as gopls over-matches generics, then
+  confirms), if a target repo leans on them.
 - No fixture reaches `load_failed` (Go 1.26 returns syntax trees for every failing package it lists); only a unit
   test on the status function covers it → add a fixture if a Go version or a mid-edit state (M3/M4) produces one.
