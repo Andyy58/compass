@@ -49,6 +49,9 @@ to do instead.
   `id` silently shifts every weight one column left.
 - `modernc.org/sqlite` has FTS5 and the porter tokenizer built in: no build tag or DSN option
   (`internal/store/fts5_test.go`).
+- Never rename a new database over an open one in WAL mode: journal and WAL files are found by name, so old and
+  new readers share `-wal`/`-shm` and can corrupt it (sqlite.org/howtocorrupt.html § 2.5). Write a temp file with
+  the rollback journal, rename it, and open readers read-only with `immutable=1`.
 - Each new connection to `":memory:"` is a separate, empty database. In tests, `db.SetMaxOpenConns(1)`.
 
 ## MCP

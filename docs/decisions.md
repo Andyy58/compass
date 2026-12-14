@@ -57,8 +57,8 @@ counted. Test files are not indexed in M1 (`Tests: false`).
 
 SQLite is the source of truth, the full-text search engine (FTS5, BM25) and the unit of atomic replacement. Driver
 `modernc.org/sqlite` (pure Go, no cgo), pending a check that its FTS5 works. A full rebuild writes a uniquely
-named temp file and renames it into place. WAL mode. The file lives in `~/Library/Caches/compass/`, not in the
-repo. A schema-version mismatch means rebuild; there are no migrations.
+named temp file and renames it into place, with the default rollback journal (WAL dropped 2026-12-14: see Save,
+M1 step 5). The file lives in `~/Library/Caches/compass/`, not in the repo. A schema-version mismatch means rebuild; there are no migrations.
 
 ## 2026-12-09 — Repo layout and import rules
 
@@ -193,6 +193,7 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   changes (`"JSONDecoder failed"` → `json decoder failed`). The plan first split literals and comments on
   punctuation only; one rule is simpler and finds camel-case names quoted in messages and comments.
 - Goldens become one per fixture (`*.facts.golden`), each symbol's block listing its uses and body words.
+  Replaced in step 5 by goldens of the whole index (`*.index.golden`).
 
 ## 2026-12-13 — Implements and dispatch (M1 step 4)
 
@@ -214,3 +215,20 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   carry their package, so they never collide), then `types.Implements` confirms.
 - `link` has its own goldens (`*.links.golden`): goldens belong to the producing package, and `extract`'s tests
   cannot import `link`.
+
+## 2026-12-14 — Save (M1 step 5)
+
+- **No WAL.** Renaming a new database over one that is open "results in behavior that is undefined", because
+  journal and WAL files are found by name (sqlite.org/howtocorrupt.html § 2.5); in WAL mode every reader makes
+  `-wal` and `-shm` files that an old and a new reader would share. The index is written to a temp file with the
+  default rollback journal and renamed into place; nothing writes `index.db` itself. Readers open it read-only
+  with `immutable=1`, so they take no locks and make no side files.
+- Edge columns are `from_id` / `to_id`, not `from` / `to`, which are SQL keywords.
+- The search table and search documents come in step 7, with the schema version bumped then. Until then body
+  words are extracted but not stored.
+- `implements` has no `owner_pkg` column: the table is always rewritten whole, so being in it marks a row global.
+- File facts (hash, size, modification time) are recorded by `load`, which already reads each file.
+- Goldens are of `store.Dump`, per fixture, in `indexer` (`*.index.golden`), replacing extract's and link's
+  goldens; their targeted tests stay.
+- The index lives at `~/Library/Caches/compass/<first 16 hex of SHA-256 of the absolute root>/index.db`;
+  `--index` overrides it.

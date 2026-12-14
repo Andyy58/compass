@@ -275,7 +275,7 @@ M is the method object as calls resolve to it (declared on the embedded interfac
 promoted method's target is the embedded type's method. Rows are de-duplicated, and targets outside the module
 are dropped and counted (decisions.md, 2026-12-13).
 
-`types.Implements` computes the answer on request (a method-list comparison, not a table read). It needs full method sets: embedded interfaces, both `T` and `*T`, methods promoted from embedded types in other packages, and signatures resolved across packages. In M3 the plan is to store these method sets with comparable fingerprints (decisions.md, 2026-12-11), with `types.Implements` as the test oracle. The method-Id index keeps `types.Implements` to the types that have every method name an interface needs, as x/tools' CHA does. These rows are global (`owner_pkg = ''`).
+`types.Implements` computes the answer on request (a method-list comparison, not a table read). It needs full method sets: embedded interfaces, both `T` and `*T`, methods promoted from embedded types in other packages, and signatures resolved across packages. In M3 the plan is to store these method sets with comparable fingerprints (decisions.md, 2026-12-11), with `types.Implements` as the test oracle. The method-Id index keeps `types.Implements` to the types that have every method name an interface needs, as x/tools' CHA does. These rows are global: the `implements` table is always rewritten whole and has no `owner_pkg`.
 
 **Check:** 2 implements rows (`MemStore`, `DBStore` → `Store`) and 2 dispatch rows (`Store.Get` → `MemStore.Get`, `DBStore.Get`).
 
@@ -291,14 +291,14 @@ are dropped and counted (decisions.md, 2026-12-13).
 | `symbols` | symbol |
 | `uses` | use (indexes on `from` and `to`) |
 | `implements` | implements / dispatch fact |
-| `symbols_fts` | search document (FTS5) |
+| `symbols_fts` | search document (FTS5); added in Step 7 |
 
-**How it works:** create `index.db.tmp` → create tables + indexes → one transaction inserting everything → commit → rename to `index.db` (atomic: readers see old or new, never half). WAL mode on. Driver: `modernc.org/sqlite` (pure Go) unless FTS5 support says otherwise.
+**How it works:** create a uniquely named temp file beside `index.db` → create tables → one transaction inserting everything → commit → create indexes → close → rename to `index.db` (atomic: readers see old or new, never half). Rollback journal, not WAL: renaming over an open WAL database can corrupt it, and nothing writes `index.db` in place; readers open it read-only with `immutable=1` (decisions.md, 2026-12-14). Driver: `modernc.org/sqlite` (pure Go). Edge columns are `from_id` / `to_id`.
 
 **Check:** query by hand with `sqlite3`:
 
 ```sql
-SELECT "from", line, how FROM uses WHERE "to" = 'example.com/shop/auth#Parse';
+SELECT from_id, line, how FROM uses WHERE to_id = 'example.com/shop/auth#Parse';
 -- example.com/shop/api#Server.HandleLogin | 16 | call
 ```
 

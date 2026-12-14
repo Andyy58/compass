@@ -69,7 +69,7 @@ These keep M3 (incremental) and M4 (live snapshot swap) possible. See [docs/desi
 1. **IDs are full-path strings** (`example.com/shop/auth#Token.Valid`). Analyzer objects never leave `extract`
    and `link`; `model` cannot import `go/types` (*enforced*).
 2. **Each package's facts come from that package alone** and carry its `owner_pkg`. `implements` and
-   `dispatches_to` rows are global (`owner_pkg = ''`).
+   `dispatches_to` rows are global: their table is always rewritten whole and has no `owner_pkg`.
 3. **Rows connect by ID string, with no foreign keys.** A use may point at an ID with no symbol row.
 4. **Output is deterministic.** Rows are sorted before writing, so indexing the same code twice gives the same
    database, and `store.Dump` gives the same text. Golden tests and M3's differential test depend on it.
