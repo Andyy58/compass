@@ -132,5 +132,7 @@ writes (M3); `is_test` columns (test files are not indexed in M1).
 
 ## Log
 
+- 2026-12-14: commit 1 built: `model.Package`, `model.File`, `model.Index`; `load.Package.Files` carries each
+  file's hash, size and modification time (`FilePaths()` for the plain list).
 - 2026-12-14: decisions 1–7 settled as recommended.
 - 2026-12-13: plan drafted; SQLite's docs checked on renaming open databases (decision 1).

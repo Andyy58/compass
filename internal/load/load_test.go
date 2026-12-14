@@ -2,6 +2,8 @@ package load
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"go/ast"
 	"go/types"
 	"os"
@@ -22,19 +24,19 @@ func TestLoadShop(t *testing.T) {
 		t.Errorf("Module = %q, want example.com/shop", res.Module)
 	}
 	want := []Package{
-		{Path: "example.com/shop/api", Name: "api", Dir: "api", Files: []string{"api/handler.go"}},
-		{Path: "example.com/shop/auth", Name: "auth", Dir: "auth", Files: []string{"auth/store.go", "auth/token.go"}},
-		{Path: "example.com/shop/cmd/server", Name: "main", Dir: "cmd/server", Files: []string{"cmd/server/main.go"}},
-		{Path: "example.com/shop/db", Name: "db", Dir: "db", Files: []string{"db/store.go"}},
+		{Path: "example.com/shop/api", Name: "api", Dir: "api", Files: files("api/handler.go")},
+		{Path: "example.com/shop/auth", Name: "auth", Dir: "auth", Files: files("auth/store.go", "auth/token.go")},
+		{Path: "example.com/shop/cmd/server", Name: "main", Dir: "cmd/server", Files: files("cmd/server/main.go")},
+		{Path: "example.com/shop/db", Name: "db", Dir: "db", Files: files("db/store.go")},
 	}
 	if len(res.Packages) != len(want) {
 		t.Fatalf("got %d packages %v, want %d", len(res.Packages), paths(res), len(want))
 	}
 	for i, w := range want {
 		got := res.Packages[i]
-		if got.Path != w.Path || got.Name != w.Name || got.Dir != w.Dir || !slices.Equal(got.Files, w.Files) {
+		if got.Path != w.Path || got.Name != w.Name || got.Dir != w.Dir || !slices.Equal(got.FilePaths(), w.FilePaths()) {
 			t.Errorf("package %d = {%s %s %s %v}, want {%s %s %s %v}",
-				i, got.Path, got.Name, got.Dir, got.Files, w.Path, w.Name, w.Dir, w.Files)
+				i, got.Path, got.Name, got.Dir, got.FilePaths(), w.Path, w.Name, w.Dir, w.FilePaths())
 		}
 		if got.Status != StatusOK || len(got.Errors) != 0 {
 			t.Errorf("%s: status %s, errors %v; want ok with no errors", got.Path, got.Status, got.Errors)
@@ -86,6 +88,43 @@ func TestInModuleAfterSubsetLoad(t *testing.T) {
 		if in(path) != want {
 			t.Errorf("InModule(%q) = %v, want %v", path, !want, want)
 		}
+	}
+}
+
+// files makes File values with only their paths set, for comparing by path.
+func files(paths ...string) []File {
+	out := make([]File, len(paths))
+	for i, p := range paths {
+		out[i] = File{Path: p}
+	}
+	return out
+}
+
+// TestLoadShopFileFacts checks each file's size and hash against the file on disk, and that it has a time.
+func TestLoadShopFileFacts(t *testing.T) {
+	res, err := Load(context.Background(), "../../testdata/shop", []string{"./..."})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	n := 0
+	for _, p := range res.Packages {
+		for _, f := range p.Files {
+			n++
+			text, err := os.ReadFile(filepath.Join(res.Root, f.Path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			sum := sha256.Sum256(text)
+			if want := hex.EncodeToString(sum[:])[:16]; f.Hash != want || f.Size != int64(len(text)) {
+				t.Errorf("%s: hash %s size %d, want %s %d", f.Path, f.Hash, f.Size, want, len(text))
+			}
+			if f.ModTime.IsZero() {
+				t.Errorf("%s: no modification time", f.Path)
+			}
+		}
+	}
+	if n != 5 {
+		t.Errorf("got %d files, want shop's 5", n)
 	}
 }
 
@@ -195,7 +234,7 @@ func TestLoadThroughSymlink(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	auth := find(res, "example.com/shop/auth")
-	if auth == nil || auth.Dir != "auth" || !slices.Equal(auth.Files, []string{"auth/store.go", "auth/token.go"}) {
+	if auth == nil || auth.Dir != "auth" || !slices.Equal(auth.FilePaths(), []string{"auth/store.go", "auth/token.go"}) {
 		t.Fatalf("through a symlink, auth = %+v; want Dir auth and relative files", auth)
 	}
 }

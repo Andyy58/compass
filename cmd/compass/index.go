@@ -84,7 +84,7 @@ func writePackages(w io.Writer, pkgs []load.Package) {
 		statusWidth = max(statusWidth, len(p.Status))
 	}
 	for _, p := range pkgs {
-		line := fmt.Sprintf("  %-*s%-*s%s", dirWidth+2, p.Dir, statusWidth+2, p.Status, strings.Join(p.Files, " "))
+		line := fmt.Sprintf("  %-*s%-*s%s", dirWidth+2, p.Dir, statusWidth+2, p.Status, strings.Join(p.FilePaths(), " "))
 		fmt.Fprintln(w, strings.TrimRight(line, " ")) // a package with no files gets no trailing spaces
 		for _, e := range p.Errors {
 			for _, line := range strings.Split(e, "\n") {

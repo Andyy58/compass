@@ -2,6 +2,8 @@ package load
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -13,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
@@ -50,7 +53,7 @@ type Package struct {
 	Path   string   // import path, e.g. "example.com/shop/auth"
 	Name   string   // package name, e.g. "auth"
 	Dir    string   // directory relative to Root, forward slashes; "." for the root package
-	Files  []string // GoFiles relative to Root, forward slashes, sorted
+	Files  []File   // GoFiles, sorted by Path
 	Status Status   // how complete its facts are
 	Errors []string // "<file:line:col>: <msg>", paths relative to Root, sorted and de-duplicated
 
@@ -59,6 +62,23 @@ type Package struct {
 	Sources []Source
 
 	Pkg *packages.Package // the analyzer's output for later steps; never stored, never leaves extract/link
+}
+
+// File is one Go file of a package as it was read: what M3 compares to find the files that changed.
+type File struct {
+	Path    string    // relative to Root, forward slashes
+	Hash    string    // first 16 hex characters of the SHA-256 of its bytes; "" if they could not be read
+	Size    int64     // bytes; 0 if the file could not be stat'ed
+	ModTime time.Time // zero if the file could not be stat'ed
+}
+
+// FilePaths returns the paths of p's files, in order.
+func (p Package) FilePaths() []string {
+	out := make([]string, len(p.Files))
+	for i, f := range p.Files {
+		out[i] = f.Path
+	}
+	return out
 }
 
 // Source is the exact text one syntax file was parsed from.
@@ -146,11 +166,11 @@ func inModule(p *packages.Package, module string) bool {
 
 // convert builds a Package from the analyzer's package, with paths made relative to root.
 func convert(p *packages.Package, root, module string, srcs *sources) Package {
-	files := make([]string, 0, len(p.GoFiles))
+	files := make([]File, 0, len(p.GoFiles))
 	for _, f := range p.GoFiles {
-		files = append(files, relPath(root, f))
+		files = append(files, srcs.file(f, root))
 	}
-	slices.Sort(files)
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 	return Package{
 		Path:    p.PkgPath,
 		Name:    p.Name,
@@ -177,6 +197,27 @@ func (s *sources) parse(fset *token.FileSet, filename string, src []byte) (*ast.
 	s.mu.Unlock()
 	const mode = parser.AllErrors | parser.ParseComments
 	return parser.ParseFile(fset, filename, src, mode)
+}
+
+// file returns the facts of the Go file at the absolute path name. It reuses the bytes go/packages parsed and
+// reads the file only when it was not parsed (a package that failed to load).
+func (s *sources) file(name, root string) File {
+	f := File{Path: relPath(root, name)}
+	if info, err := os.Stat(name); err == nil {
+		f.Size, f.ModTime = info.Size(), info.ModTime()
+	}
+	s.mu.Lock()
+	text, ok := s.byFile[name]
+	s.mu.Unlock()
+	if !ok {
+		var err error
+		if text, err = os.ReadFile(name); err != nil {
+			return f
+		}
+	}
+	sum := sha256.Sum256(text)
+	f.Hash = hex.EncodeToString(sum[:])[:16]
+	return f
 }
 
 // forSyntax returns p's sources aligned with p.Syntax, named by the file each tree records.
