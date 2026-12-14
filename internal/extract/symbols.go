@@ -92,6 +92,9 @@ func (w *walker) funcDecl(d *ast.FuncDecl, s srcFile, id model.SymbolID, ok bool
 	row.Signature = s.code(d.Pos(), d.Type.End())
 	row.Doc = docText(d.Doc)
 	row.Hash = s.hash(startWithDoc(d.Doc, d.Pos()), d.End())
+	if d.Body != nil { // nil for a function written in assembly
+		row.BodyWords = bodyWords(d.Body, s)
+	}
 	if !w.add(row, ok, s) {
 		return
 	}
@@ -257,8 +260,12 @@ func (w *walker) valueSpec(d *ast.GenDecl, vs *ast.ValueSpec, s srcFile) {
 			row.Signature = "const " + name.Name + " " + types.TypeString(obj.Type(), qual) + " = " +
 				constText(obj.Val())
 		}
+		value := w.specValue(vs, i)
+		if value != nil {
+			row.BodyWords = bodyWords(value, s)
+		}
 		if w.add(row, true, s) {
-			w.valueUses(vs, i, id, s)
+			w.usesOf(id, s, vs.Type, value) // its type, and the value it is set to
 		}
 	}
 }

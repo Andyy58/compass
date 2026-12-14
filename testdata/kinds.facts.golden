@@ -74,6 +74,7 @@ example.com/kinds/inits#init@inits/a.go
   hash 314a3023d93f1fb1
   use  → example.com/kinds/inits#order  inits/a.go:6  other
   use  → example.com/kinds/inits#order  inits/a.go:6  other
+  body order append order a1
 
 example.com/kinds/inits#init@inits/a.go#2
   kind func
@@ -83,6 +84,7 @@ example.com/kinds/inits#init@inits/a.go#2
   hash c9ba4a812e22b650
   use  → example.com/kinds/inits#order  inits/a.go:9  other
   use  → example.com/kinds/inits#order  inits/a.go:9  other
+  body order append order a2
 
 example.com/kinds/inits#init@inits/b.go
   kind func
@@ -91,6 +93,7 @@ example.com/kinds/inits#init@inits/b.go
   hash b3d1f0ba7085ebfc
   use  → example.com/kinds/inits#order  inits/b.go:4  other
   use  → example.com/kinds/inits#order  inits/b.go:4  other
+  body order append order b1
 
 example.com/kinds/inits#init@inits/b.go#2
   kind func
@@ -99,6 +102,7 @@ example.com/kinds/inits#init@inits/b.go#2
   hash e08f103ea54cd86c
   use  → example.com/kinds/inits#order  inits/b.go:7  other
   use  → example.com/kinds/inits#order  inits/b.go:7  other
+  body order append order b2
 
 example.com/kinds/inits#order
   kind var
@@ -126,6 +130,7 @@ example.com/kinds/types#ID.String
   sig  func (id ID) String() string
   doc  String returns the ID as written (a value receiver).
   hash 65170d7e4c185124
+  body string id
 
 example.com/kinds/types#Ints
   kind type
@@ -161,6 +166,7 @@ example.com/kinds/types#List.Push
   use  → example.com/kinds/types#node.next  types/types.go:19  other
   use  → example.com/kinds/types#node.val  types/types.go:19  other
   use  → example.com/kinds/types#List.Len  types/types.go:20  other
+  body head node val next head len
 
 example.com/kinds/types#List.head
   kind field  parent example.com/kinds/types#List
@@ -257,6 +263,7 @@ example.com/kinds/uses#First
   hash 22349d5319a5b1e4
   use  → example.com/kinds/uses#Gen  uses/uses.go:74  call
   use  → example.com/kinds/uses#ID  uses/uses.go:74  other
+  body gen id
 
 example.com/kinds/uses#Gen
   kind func
@@ -301,6 +308,7 @@ example.com/kinds/uses#Left
   sig  var Left Name
   hash a7de1da8d3c2b2e1
   use  → example.com/kinds/uses#split  uses/uses.go:75  call
+  body split
 
 example.com/kinds/uses#Name
   kind type
@@ -315,6 +323,7 @@ example.com/kinds/uses#Name.String
   sig  func (n Name) String() string
   doc  String returns the name.
   hash bd89154978258802
+  body string
 
 example.com/kinds/uses#Pair
   kind struct
@@ -343,13 +352,14 @@ example.com/kinds/uses#Right
   sig  var Right Name
   hash a7de1da8d3c2b2e1
   use  → example.com/kinds/uses#split  uses/uses.go:75  call
+  body split
 
 example.com/kinds/uses#Run
   kind func
   at   uses/uses.go:58-70
   sig  func Run(w Wrapped, s Stringer) string
   doc  Run uses one of everything.
-  hash 2ae42d191619816b
+  hash 36f010a8a745c372
   use  → example.com/kinds/uses#Stringer  uses/uses.go:58  other
   use  → example.com/kinds/uses#Wrapped  uses/uses.go:58  other
   use  → example.com/kinds/uses#Hook  uses/uses.go:59  other
@@ -371,6 +381,7 @@ example.com/kinds/uses#Run
   use  → example.com/kinds/uses#Stringer.String  uses/uses.go:68  iface_call
   use  → example.com/kinds/uses#Pair.Left  uses/uses.go:69  other
   use  → example.com/kinds/uses#Show  uses/uses.go:69  call
+  body hook runs the hook func first id id pair left left side right name left string right string string string gen name right gen id key string strings to upper show left
 
 example.com/kinds/uses#Second
   kind var
@@ -378,6 +389,7 @@ example.com/kinds/uses#Second
   sig  var Second Pair
   hash 22349d5319a5b1e4
   use  → example.com/kinds/uses#Pair  uses/uses.go:74  other
+  body pair
 
 example.com/kinds/uses#Show
   kind func
@@ -387,6 +399,7 @@ example.com/kinds/uses#Show
   hash 2ac4047eb483b310
   use  → example.com/kinds/uses#Stringer  uses/uses.go:52  other
   use  → example.com/kinds/uses#Stringer.String  uses/uses.go:52  iface_call
+  body string
 
 example.com/kinds/uses#Shower
   kind interface
@@ -447,6 +460,7 @@ example.com/kinds/uses#init@uses/uses.go
   use  → example.com/kinds/uses#Name  uses/uses.go:82  other
   use  → example.com/kinds/uses#Run  uses/uses.go:82  call
   use  → example.com/kinds/uses#Wrapped  uses/uses.go:82  other
+  body hook run wrapped name
 
 example.com/kinds/uses#split
   kind func
@@ -464,6 +478,7 @@ example.com/kinds/values#Client
   sig  var Client *http.Client
   doc  Client's type is inferred from another package and printed with its package name.
   hash 59d48624fd5b9c12
+  body http default client
 
 example.com/kinds/values#Count
   kind var
@@ -479,6 +494,7 @@ example.com/kinds/values#Debug
   doc  most detail
   hash c8e91ba2b7ea666c
   use  → example.com/kinds/values#Level  values/values.go:19  other
+  body iota
 
 example.com/kinds/values#Greeting
   kind const
@@ -486,6 +502,7 @@ example.com/kinds/values#Greeting
   sig  const Greeting string = "hello"
   doc  Greeting is typed explicitly.
   hash 7088f1bb0347b0ae
+  body hello
 
 example.com/kinds/values#Info
   kind const
@@ -513,6 +530,7 @@ example.com/kinds/values#Only
   sig  var Only []string
   doc  Only has the group's comment because the group declares one name.
   hash 51fca1aa1cb60892
+  body string
 
 example.com/kinds/values#Ratio
   kind const
@@ -538,6 +556,7 @@ example.com/kinds/values#b
   at   values/values.go:34-34
   sig  var b string
   hash a23e0128c8410b64
+  body two
 
 example.com/kinds/values: 1 uses outside the module dropped
 

@@ -9,6 +9,8 @@ to do instead.
   value (`tok.Valid`, promoted `w.ID` → `Base.ID`). Don't decide "interface call" from `Selections[sel].Recv()`:
   through an embedded interface field (`s.Get` on `struct{ auth.Store }`) the receiver is the struct. Ask whether
   the method object's own receiver is an interface (`extract.how`).
+- Comments inside a function body are not nodes of the body: `ast.Inspect(body)` never reaches them. They are
+  only in `ast.File.Comments`; select them by position range (`extract.bodyWords`).
 - `ast.Inspect` on a typed nil (`*ast.BlockStmt` of an assembly func, a nil `*ast.FieldList`) panics; an `ast.Node`
   holding one is not `== nil`. Check the field before passing it.
 - Analyzer objects (`types.Object`) are new on every load. Never keep one as an identity; build the string ID.

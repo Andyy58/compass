@@ -53,6 +53,9 @@ func render(facts []model.PackageFacts) string {
 			for _, u := range usesFrom[s.ID] {
 				fmt.Fprintf(&b, "  use  → %s  %s:%d  %s\n", u.To, u.File, u.Line, u.How)
 			}
+			if s.BodyWords != "" {
+				fmt.Fprintf(&b, "  body %s\n", s.BodyWords)
+			}
 			b.WriteString("\n")
 		}
 		if pf.ExternalUses > 0 {
@@ -236,6 +239,10 @@ func G() {}
 	}
 	if _, ok := rows["example.com/m#T.M"]; !ok {
 		t.Error("T.M is missing")
+	}
+	// Unresolved names still give body words, so a search finds code that does not compile yet.
+	if got := rows["example.com/broken/typeerr#Run"].BodyWords; got != "prase raw" {
+		t.Errorf("typeerr.Run body words %q, want %q", got, "prase raw")
 	}
 	// A value still goes to its name when the counts don't match.
 	for _, want := range []string{"example.com/m#A → example.com/m#f", "example.com/m#B → example.com/m#g",

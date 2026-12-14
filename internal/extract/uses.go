@@ -94,19 +94,19 @@ func (w *walker) inModule(id model.SymbolID) bool {
 	return w.owns(pkg)
 }
 
-// valueUses records the uses of each named var or const in a spec: its type, and the value it is set to. In
-// `var a, b = f(), g()` value i belongs to name i; a single value for several names (`var a, b = f()`) belongs
-// to all of them. A blank name has no symbol, so its uses are dropped. In broken code where the counts don't
-// match (`var a, b, c = f(), g()`, `const A, B = Max`), value i still goes to name i and nothing else is shared.
-func (w *walker) valueUses(vs *ast.ValueSpec, i int, id model.SymbolID, s srcFile) {
-	var value ast.Node
+// specValue returns the value that name i of a var or const spec is set to, for its uses and body words, or
+// nil. In `var a, b = f(), g()` value i belongs to name i; a single value for several names (`var a, b = f()`)
+// belongs to all of them. A blank name has no symbol, so its value belongs to nobody. In broken code where the
+// counts don't match (`var a, b, c = f(), g()`, `const A, B = Max`), value i still goes to name i and nothing
+// else is shared.
+func (w *walker) specValue(vs *ast.ValueSpec, i int) ast.Expr {
 	switch {
 	case i < len(vs.Values):
-		value = vs.Values[i]
+		return vs.Values[i]
 	case len(vs.Values) == 1 && w.multiValue(vs.Values[0]):
-		value = vs.Values[0]
+		return vs.Values[0]
 	}
-	w.usesOf(id, s, vs.Type, value)
+	return nil
 }
 
 // multiValue reports whether e has several values, like a call returning (a, b).

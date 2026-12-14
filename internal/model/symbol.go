@@ -38,6 +38,12 @@ type Symbol struct {
 	Signature string   // the declaration as written, minus its body, whitespace collapsed
 	Doc       string   // the comment directly above; for fields also the line comment
 	Hash      string   // first 16 hex characters of SHA-256 of the declaration's source with its doc
+
+	// BodyWords is the words of the body (a function's block, a var or const's value): identifiers, string
+	// literals and comments, split and lowercased, space-joined in source order with repeats kept (they weigh
+	// in BM25). Dropped: err, nil, true, false, single letters and digit-only words. "" if there is no body.
+	// Step 5 writes it to the search table, not the symbols table.
+	BodyWords string
 }
 
 // How says how a use refers to its target.

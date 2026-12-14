@@ -175,4 +175,7 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   the module" means one of the packages `load` found (`load.Result.InModule`), not the module path as a prefix:
   a nested module with its own go.mod is a dependency.
 - Body words are a field on `Symbol`; step 5 writes them to the search table, not the symbols table.
+- One splitter for identifiers, string literals and comments: on anything not a letter or digit, then on case
+  changes (`"JSONDecoder failed"` → `json decoder failed`). The plan first split literals and comments on
+  punctuation only; one rule is simpler and finds camel-case names quoted in messages and comments.
 - Goldens become one per fixture (`*.facts.golden`), each symbol's block listing its uses and body words.

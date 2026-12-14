@@ -56,9 +56,9 @@ var Hook = func() {}
 
 // Run uses one of everything.
 func Run(w Wrapped, s Stringer) string {
-	Hook()
+	Hook() // runs the HookFunc first
 	id := ID(3)
-	p := Pair{Left: "a", Right: Name("b")}
+	p := Pair{Left: "left_side", Right: Name("b")}
 	f := p.Left.String
 	_ = p.Right.String()
 	g := func() string { return s.String() }

@@ -18,6 +18,7 @@ example.com/shop/api#Server.HandleLogin
   use  → example.com/shop/auth#Store.Get  api/handler.go:23  iface_call
   use  → example.com/shop/auth#Token.UserID  api/handler.go:23  other
   use  → example.com/shop/auth#Token.UserID  api/handler.go:27  other
+  body tok auth parse raw tok valid time now unix auth malformed stored store get tok user id stored user id
 
 example.com/shop/api#Server.Store
   kind field  parent example.com/shop/api#Server
@@ -34,6 +35,7 @@ example.com/shop/auth#ErrMalformed
   sig  var ErrMalformed error
   doc  ErrMalformed is returned for badly formed token strings.
   hash 640d83f806c3a1b5
+  body errors new malformed token
 
 example.com/shop/auth#ErrNotFound
   kind var
@@ -41,6 +43,7 @@ example.com/shop/auth#ErrNotFound
   sig  var ErrNotFound error
   doc  ErrNotFound is returned when a token is not stored.
   hash 50312bfb66af1b30
+  body errors new token not found
 
 example.com/shop/auth#MemStore
   kind struct
@@ -57,6 +60,7 @@ example.com/shop/auth#MemStore.Get
   use  → example.com/shop/auth#Token  auth/store.go:13  other
   use  → example.com/shop/auth#MemStore.tokens  auth/store.go:14  other
   use  → example.com/shop/auth#ErrNotFound  auth/store.go:16  other
+  body ok tokens id ok not found
 
 example.com/shop/auth#MemStore.tokens
   kind field  parent example.com/shop/auth#MemStore
@@ -77,6 +81,7 @@ example.com/shop/auth#Parse
   use  → example.com/shop/auth#Token  auth/token.go:32  other
   use  → example.com/shop/auth#Token.Expires  auth/token.go:32  other
   use  → example.com/shop/auth#Token.UserID  auth/token.go:32  other
+  body parts strings split len parts malformed exp strconv parse int parts malformed token user id parts expires exp
 
 example.com/shop/auth#Store
   kind interface
@@ -119,6 +124,7 @@ example.com/shop/auth#Token.Valid
   doc  Valid reports whether the token has not expired.
   hash 51e9872dbb881bd0
   use  → example.com/shop/auth#Token.Expires  auth/token.go:37  other
+  body now expires
 
 example.com/shop/auth: 4 uses outside the module dropped
 
@@ -131,6 +137,7 @@ example.com/shop/cmd/server#main
   use  → example.com/shop/api#Server.Store  cmd/server/main.go:11  other
   use  → example.com/shop/db#New  cmd/server/main.go:11  call
   use  → example.com/shop/api#Server.HandleLogin  cmd/server/main.go:12  call
+  body srv api server store db new user srv handle login alice fmt println user
 
 example.com/shop/cmd/server: 1 uses outside the module dropped
 
@@ -149,6 +156,7 @@ example.com/shop/db#DBStore.Get
   use  → example.com/shop/auth#Token  db/store.go:12  other
   use  → example.com/shop/db#DBStore.rows  db/store.go:13  other
   use  → example.com/shop/auth#ErrNotFound  db/store.go:15  other
+  body ok rows id ok auth not found
 
 example.com/shop/db#DBStore.rows
   kind field  parent example.com/shop/db#DBStore
@@ -167,4 +175,5 @@ example.com/shop/db#New
   use  → example.com/shop/db#DBStore  db/store.go:10  other
   use  → example.com/shop/db#DBStore  db/store.go:10  other
   use  → example.com/shop/db#DBStore.rows  db/store.go:10  other
+  body db store rows string auth token
 

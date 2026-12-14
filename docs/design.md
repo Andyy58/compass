@@ -151,7 +151,7 @@ Only units worth reading on their own get a search document: functions, methods,
 | path_words | package path **minus module prefix** + file base name (`auth token`) | 1 |
 | signature | declaration line | 2 |
 | doc | comment directly above; for structs/interfaces also their fields'/methods' names + comments | 3 |
-| body_words | identifiers + string literals + comments inside the body, split, lowercased, noise dropped (`err`, `nil`, single letters, `true`/`false`); repeats kept for now | 1 |
+| body_words | identifiers + string literals + comments inside the body, split (on punctuation, then case changes, the same for all three), lowercased, noise dropped (`err`, `nil`, single letters, `true`/`false`); repeats kept for now | 1 |
 
 `body_words` for a var/const = its initializer (`errors.New("token not found")` → `errors new token not found`). Structs/interfaces have none. Body words are BM25-only (M2 vectors embed real source text). The FTS table can be contentless since it's never displayed.
 

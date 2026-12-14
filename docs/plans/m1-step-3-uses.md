@@ -1,6 +1,6 @@
 # M1 step 3 — Uses and body words
 
-**Status: approved 2026-12-13; building commit 1.**
+**Status: approved 2026-12-13; commit 1 committed, commit 2 (body words) built and awaiting review.**
 
 ## Goal
 
@@ -60,9 +60,9 @@ Anonymous functions are walked as part of their enclosing symbol. Rows are sorte
 ### Body words
 
 Words come from every identifier in the body (resolved or not, locals included), every string literal and
-every comment inside the body. Identifiers are split on case changes and digits are kept with their word
-(`HandleLogin` → `handle login`, `HTTPServer` → `http server`, `sha256Sum` → `sha256 sum`); literals and
-comments are split on anything that is not a letter or digit. All lowercased. Dropped: `err`, `nil`, `true`,
+every comment inside the body. All three are split by one splitter: on anything that is not a letter or digit,
+then on case changes, with digits kept with their word (`HandleLogin` → `handle login`, `HTTPServer` → `http
+server`, `sha256Sum` → `sha256 sum`, `"JSONDecoder failed"` → `json decoder failed`). All lowercased. Dropped: `err`, `nil`, `true`,
 `false`, single letters and digit-only tokens. Repeats kept, in source order, space-joined (design.md § Search
 documents). The splitter is the one step 7 will use for `name_words`.
 
@@ -114,7 +114,7 @@ a blank `var _ I = (*T)(nil)`, and a body with a string literal and a comment.
      ...
      use  → example.com/shop/auth#Parse  api/handler.go:16  call
      use  → ...
-     body tok err auth parse raw ...
+     body tok auth parse raw ...
    ```
    Everything about a symbol is reviewed in one place, and step 5's `store.Dump` replaces it later.
    **Settled: yes.**
@@ -149,6 +149,8 @@ reuses the splitter); finer `how` roles (read/write/type mention, deferred by th
 
 ## Log
 
+- 2026-12-13: commit 2 (body words) built. Literals and comments are also split on case changes (one splitter
+  for everything), a small widening of the rule above.
 - 2026-12-13: commit 1 (uses) built: HandleLogin check passes; goldens renamed to `*.facts.golden`.
 - 2026-12-13: reviewed (Codex, gpt-6.3-astra): module membership by package not prefix, blank fields, arity
   in broken specs, parenthesized types, typeUses folded into typeSpec.

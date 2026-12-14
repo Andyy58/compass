@@ -17,10 +17,12 @@ type srcFile struct {
 	tf   *token.File // nil if the file is unknown to the file set
 	rel  string      // path relative to the repo root
 	text []byte      // nil if load did not capture it: text and hashes are then of empty input
+
+	comments []*ast.CommentGroup // all of the file's comments, in source order
 }
 
 func newSrcFile(fset *token.FileSet, f *ast.File, src load.Source) srcFile {
-	return srcFile{tf: fset.File(f.Pos()), rel: src.File, text: src.Text}
+	return srcFile{tf: fset.File(f.Pos()), rel: src.File, text: src.Text, comments: f.Comments}
 }
 
 // slice returns the source bytes from from up to (not including) to, or nil if they are not available.
