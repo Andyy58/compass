@@ -20,7 +20,7 @@ compass eval    indexer + query, scored on data (never on rendered text)
 | `internal/load` | Wraps `go/packages`: a folder and package list in, loaded packages with a status out | extraction, storage |
 | `internal/extract` | One loaded package and the module's package set in, its `PackageFacts` out. Pure: same input, same output | reading other packages' results; I/O |
 | `internal/link` | The global pass: implements and dispatch rows across all packages | per-package facts |
-| `internal/store` | SQLite: schema, full write (temp file + rename), reads, `Dump` | analyzer types |
+| `internal/store` | SQLite: schema, writes in place (WAL, one transaction), reads, `Dump` | analyzer types |
 | `internal/indexer` | The order of the pipeline steps. The only package that knows it | query logic |
 | `internal/graph` | The `Snapshot`: symbols numbered densely, incoming/outgoing lists | package-level state |
 | `internal/query` | `symbol`, `callers`, `callees`, `implementations`, `explore`. Returns data | formatting text; package-level state |
@@ -68,7 +68,7 @@ These keep M3 (incremental) and M4 (live snapshot swap) possible. See [docs/desi
 
 1. **IDs are full-path strings** (`example.com/shop/auth#Token.Valid`). Analyzer objects never leave `extract`
    and `link`; `model` cannot import `go/types` (*enforced*).
-2. **Each package's facts come from that package alone** and carry its `owner_pkg`. `implements` and
+2. **Each package's facts come from that package alone** and carry it (`symbols.pkg`, `uses.owner_pkg`). `implements` and
    `dispatches_to` rows are global: their table is always rewritten whole and has no `owner_pkg`.
 3. **Rows connect by ID string, with no foreign keys.** A use may point at an ID with no symbol row.
 4. **Output is deterministic.** Rows are sorted before writing, so indexing the same code twice gives the same
@@ -93,17 +93,18 @@ These keep M3 (incremental) and M4 (live snapshot swap) possible. See [docs/desi
   overridable with `--index`. This keeps it out of `git status` and out of M4's file watcher (which would
   otherwise see our own writes), and eval worktrees each get their own without copying.
 - File paths in the index are relative to the repo root, with forward slashes.
-- `meta.schema_version` is one integer in `store`. A mismatch means the index is thrown away and rebuilt; there
-  are no migrations, because the index is a cache.
+- `meta.schema_version` is one integer in `store`. A mismatch means the tables are dropped and rebuilt, in place
+  and in one transaction; there are no migrations, because the index is a cache.
+- `index.db` is updated in place in WAL mode, one transaction per write, and never deleted or renamed: readers may
+  hold it open. `index.db-wal` and `index.db-shm` beside it are SQLite's.
 - Eval data: `~/Library/Caches/compass/eval/` (`repos/`, `worktrees/`, `runs/`). Task lists are checked in under
   the `eval` package's `tasks/` folder.
 
 ## Process model (M1)
 
-One `compass serve` per Claude Code session, read-only, plus the `reindex` tool. A reindex writes a uniquely
-named temp file and renames it over `index.db`; concurrent reindexes are safe (last rename wins, both complete).
-Before each query a server checks whether `index.db` was replaced and, if so, reopens it and rebuilds its
-Snapshot. One shared daemon per repo is M4.
+One `compass serve` per Claude Code session, read-only, plus the `reindex` tool. A reindex updates `index.db` in
+one transaction; concurrent reindexes queue on SQLite's write lock (each waits up to 5 s) and the last to commit
+wins. Before each query a server checks whether `index.db` changed and, if so, rebuilds its Snapshot. One shared daemon per repo is M4.
 
 ## Testing
 

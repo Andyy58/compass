@@ -22,17 +22,23 @@ var dumpSections = []struct{ name, query string }{
 
 // Dump returns the index at path as text: a header per table, then one line per row with its columns joined by
 // " | " and newlines inside a value written as \n. The same code always dumps the same text, so golden tests and
-// M3's differential test compare dumps. It opens the index read-only.
+// M3's differential test compare dumps. It opens the index read-only and reads it in one transaction, so a
+// write running meanwhile is seen whole or not at all.
 func Dump(path string) (string, error) {
 	db, err := openReadOnly(path)
 	if err != nil {
 		return "", err
 	}
 	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return "", fmt.Errorf("store: dump %s: %w", path, err)
+	}
+	defer tx.Rollback() // read only: nothing to commit
 	var b strings.Builder
 	for _, sec := range dumpSections {
 		fmt.Fprintf(&b, "== %s\n", sec.name)
-		if err := dumpRows(db, sec.query, &b); err != nil {
+		if err := dumpRows(tx, sec.query, &b); err != nil {
 			return "", fmt.Errorf("store: dump %s: %w", sec.name, err)
 		}
 	}
@@ -40,8 +46,8 @@ func Dump(path string) (string, error) {
 }
 
 // dumpRows writes one line per row of query.
-func dumpRows(db *sql.DB, query string, b *strings.Builder) error {
-	rows, err := db.Query(query)
+func dumpRows(tx *sql.Tx, query string, b *strings.Builder) error {
+	rows, err := tx.Query(query)
 	if err != nil {
 		return err
 	}

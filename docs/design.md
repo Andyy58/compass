@@ -70,7 +70,7 @@ Commands: `compass index` (1→3), `compass serve` (3→5), `compass eval` (scor
 ### Design rules (these keep M3 possible)
 
 1. **IDs are full-path strings** (`example.com/shop/auth#Parse`), never in-memory analyzer objects. Objects are new on every load; strings are stable.
-2. **Each package's facts come from that package alone and are labeled with it** (`owner_pkg`). Exception: implements/dispatch facts are global.
+2. **Each package's facts come from that package alone and are labeled with it** (`symbols.pkg`, `uses.owner_pkg`). Exception: implements/dispatch facts are global.
 3. **`explore` is built in stages**: find → combine → expand → format. M1's middle two are pass-throughs.
 4. **Edges may point at IDs that have no symbol row** (no foreign keys). Rows connect by matching ID strings.
 
@@ -167,7 +167,7 @@ for each package:
   Step 2  symbols                      → symbol rows
   Step 3  uses (+ body words)          → use rows, body words
 Step 4  implements (global)            → implements + dispatch rows
-Step 5  save                           → SQLite (temp file + rename)
+Step 5  save                           → SQLite (in place, WAL, one transaction)
 Step 6  structural queries             (read side)
 Step 7  explore
 Step 8  MCP server
@@ -293,7 +293,7 @@ are dropped and counted (decisions.md, 2026-12-13).
 | `implements` | implements / dispatch fact (indexes on `from_id` and `to_id`) |
 | `symbols_fts` | search document (FTS5); added in Step 7 |
 
-**How it works:** create a uniquely named temp file beside `index.db` → create tables → one transaction inserting everything → commit → create indexes → close → rename to `index.db` (atomic: readers see old or new, never half). Rollback journal, not WAL: renaming over an open WAL database can corrupt it, and nothing writes `index.db` in place; readers open it read-only with `immutable=1` (decisions.md, 2026-12-14). Driver: `modernc.org/sqlite` (pure Go). Edge columns are `from_id` / `to_id`.
+**How it works:** open `index.db` in WAL mode → one transaction: drop the tables if it is an index (refuse a SQLite file that is not) → create them → insert everything → create the indexes → commit. Readers see the old index or the new one, never half; a failure rolls back. The file is never deleted or renamed, since readers may hold it open. Readers open it read-only and use one short read transaction per query. M3 updates only changed packages through the same code (`replacePackage`). See decisions.md, 2026-12-14. Driver: `modernc.org/sqlite` (pure Go). Edge columns are `from_id` / `to_id`.
 
 **Check:** query by hand with `sqlite3`:
 
@@ -397,8 +397,8 @@ write per-task rows + averages + config hash
 
 - Detect changed files by hash; map to packages.
 - Invalidation: a package's symbols depend on its own files; its uses also depend on imported packages' exported API. **Early cutoff:** if a package's exported-API hash is unchanged (body-only edit), importers aren't redone.
-- Rerun Steps 2–3 for affected packages only; in one transaction delete `WHERE owner_pkg = X` and insert new rows; rerun Step 4 if method sets changed; re-embed only changed symbols.
-- Update `index.db` in place in WAL mode (not rename-replace); readers use one short read transaction per query (decisions.md, 2026-12-14).
+- Rerun Steps 2–3 for affected packages only; in one transaction delete the package's rows (`symbols.pkg = X`, `uses.owner_pkg = X`) and insert new ones; rerun Step 4 if method sets changed; re-embed only changed symbols.
+- Changed packages' rows are replaced in place by `store`'s `replacePackage`, built in step 5 (decisions.md, 2026-12-14).
 - Keep last good data for packages that stop compiling.
 - Bulk changes (checkout, go.mod edit) above a threshold → full rebuild.
 - *Idea, not decided:* the index follows the working tree, not git, so a branch switch is just many file changes.

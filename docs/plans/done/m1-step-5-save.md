@@ -1,6 +1,6 @@
 # M1 step 5 — Save
 
-**Status: commits 0–3 built and reviewed; commit 4 approved 2026-12-14, building.**
+**Status: done 2026-12-14.**
 
 ## Goal
 
@@ -40,7 +40,7 @@ No foreign keys (design rule 4: edges may point at IDs with no row). `parent` an
 NULL, so queries never need `IS NULL`. `uses` has no primary key: identical rows are allowed (step 3's decision
 3). Body words are not stored yet (decision 3).
 
-### How a write works
+### How a write works (commits 2–3; replaced by commit 4)
 
 ```
 dir := folder of path; MkdirAll
@@ -63,7 +63,7 @@ always dumps the same text.
 
 ## Decisions
 
-1. **No WAL mode** (changes decisions.md, 2026-12-09). SQLite's docs: renaming or unlinking a database while it
+1. **No WAL mode** (changes decisions.md, 2026-12-09; reversed by commit 4, below). SQLite's docs: renaming or unlinking a database while it
    is open and putting a new file at its name "results in behavior that is undefined", because journal and WAL
    files are found by name (sqlite.org/howtocorrupt.html § 2.5). In WAL mode every reader creates
    `index.db-wal` and `-shm`, so a server still reading the old file and one opening the new file would share
@@ -137,14 +137,17 @@ final storage, so the switch happens now rather than in M3.
   its search rows from step 7), then insert its new ones. M3 calls it for the changed packages only.
 - `Write(path, idx)` opens or creates `index.db` itself with `_pragma=journal_mode(WAL)` and `busy_timeout`.
   One transaction: create the tables if missing; delete the rows of packages no longer in `idx`; call
-  `replacePackage` for every package; rewrite `meta`, `packages`, `files` and `implements` whole; commit. A
+  `replacePackage` for every package; rewrite `meta`, `packages`, `files` and `implements` whole; commit.
+  *As built:* that took ~300 ms on x/tools, so (open question 1) a full write empties every table, drops the
+  indexes, inserts, and recreates them in the same transaction: ~200 ms. `replacePackage` stays for M3, tested
+  directly. Two indexes were added for it (`symbols.pkg`, `uses.owner_pkg`) and the schema version is now 2. A
   failure rolls back and leaves the previous index as it was. No temp file, no rename.
 - Schema version mismatch: drop and recreate the tables inside that transaction. Never delete or rename the file:
   that is the hazard of decision 1, with readers holding it open.
 - Readers (`Dump` now, step 6 later): `mode=ro` without `immutable=1`, since the file now changes. `Dump` runs
   all its queries in one read transaction, so it sees one version; step 6 uses one short read transaction per
   query, so checkpoints are never held back.
-- Indexes stay on the tables permanently (created with them), so they are no longer built after the inserts.
+- ~~Indexes stay on the tables permanently.~~ Superseded as built: a full write builds them after its inserts.
 
 **Tests:** round trip as now. Replace: a second full index over an existing one gives the same Dump; a write
 that fails partway (a duplicate symbol ID) rolls back to the previous index. Concurrent: a reader that holds a
@@ -177,6 +180,19 @@ writes (M3); `is_test` columns (test files are not indexed in M1).
 
 ## Log
 
+- 2026-12-14: branch review (Opus and Codex). Fixed: `Write` dropped every table of any SQLite file named by
+  `--index` (now refused unless it has `meta.schema_version`); a schema bump over an FTS5 table would fail on
+  its shadow tables (`DROP TABLE IF EXISTS`); `DefaultPath` gave one repo two indexes through a symlink (now
+  resolved); an unparsed file kept a time from during the load. A full write now drops and recreates the
+  tables, so the version check, the deletes and the list of index names are gone. Docs: gotchas (driver URI,
+  `_txlock`, FTS5 drops, the system `sqlite3`), `pkg`/`owner_pkg`, indexer's goldens. Accepted, not fixed: a use
+  of the dropped declaration of a duplicated ID points at the kept row (decisions.md). x/tools ~510 ms warm.
+- 2026-12-14: commit 4 built (owner's decision to update in place with WAL now). Full write of x/tools: ~300 ms
+  replacing package by package, ~200 ms dropping and rebuilding the indexes (kept), ~190 ms adding
+  `synchronous=NORMAL` (not kept: too little for another setting); by rename it was ~140 ms. Whole run ~540 ms
+  warm, 25 MB. Goldens changed only in `schema_version` (2). The step check by `sqlite3` gives the same row;
+  macOS's `sqlite3 -readonly` cannot open the index after the writer closes (gotchas.md). New store tests fail
+  with their code removed (removed packages, schema bump).
 - 2026-12-14: pre-PR review (Opus and Codex). Fixed: a field and method of one name, or an interface method
   written twice, gave two rows with one ID and failed the whole write (extract keeps the first); a file's time
   taken after its bytes could hide a save made during the load (a time from during the load is now 0, unknown);

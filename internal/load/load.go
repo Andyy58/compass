@@ -210,7 +210,8 @@ func (s *sources) parse(fset *token.FileSet, filename string, src []byte) (*ast.
 
 // file returns the facts of the Go file at the absolute path name: the hash and size of the bytes go/packages
 // parsed, and the modification time parse recorded. A file that was not parsed (a package that failed to load)
-// is stat'ed, then read: a save in between leaves an old time with new bytes, which can only look changed.
+// is stat'ed, then read, under the same rule: its time is kept only if it is before the load began. A save
+// between the stat and the read leaves an old time with new bytes, which can only look changed.
 func (s *sources) file(name, root string) File {
 	f := File{Path: relPath(root, name)}
 	s.mu.Lock()
@@ -225,7 +226,9 @@ func (s *sources) file(name, root string) File {
 		if text, err = os.ReadFile(name); err != nil {
 			return f
 		}
-		f.ModTime = info.ModTime()
+		if info.ModTime().Before(s.start) {
+			f.ModTime = info.ModTime()
+		}
 	}
 	sum := sha256.Sum256(text)
 	f.Hash, f.Size = hex.EncodeToString(sum[:])[:16], int64(len(text))

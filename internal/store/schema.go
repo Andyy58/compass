@@ -1,11 +1,11 @@
 package store
 
-// SchemaVersion is written to meta.schema_version. A reader that finds another number throws the index away and
-// rebuilds it: there are no migrations, because the index is a cache. Bump it with any change to the tables.
-const SchemaVersion = 1
+// SchemaVersion is written to meta.schema_version. Write rebuilds an index whatever version it finds, dropping
+// and recreating the tables in place (never the file); a reader that finds another number must ask for a rebuild.
+// There are no migrations, because the index is a cache. Bump it with any change to the tables or indexes.
+const SchemaVersion = 2
 
-// tables creates every table, without indexes (createIndexes adds them after the rows, which is faster). There
-// are no foreign keys: an edge may point at an ID that has no row (docs/design.md § Design rules). Text columns
+// tables creates every table; indexes adds their indexes once the rows are in. There are no foreign keys: an edge may point at an ID that has no row (docs/design.md § Design rules). Text columns
 // hold empty strings rather than NULL. uses has no key: identical rows are allowed, one per occurrence.
 const tables = `
 CREATE TABLE meta (
@@ -54,8 +54,11 @@ CREATE TABLE implements (
 );
 `
 
-// createIndexes indexes the edges both ways, so one row answers "what does A use" and "who uses B".
-const createIndexes = `
+// Edges are indexed both ways, so one row answers "what does A use" and "who uses B"; symbols.pkg and
+// uses.owner_pkg are indexed so replacePackage finds a package's rows without scanning the tables.
+const indexes = `
+CREATE INDEX symbols_pkg ON symbols (pkg);
+CREATE INDEX uses_owner ON uses (owner_pkg);
 CREATE INDEX uses_from ON uses (from_id);
 CREATE INDEX uses_to ON uses (to_id);
 CREATE INDEX implements_from ON implements (from_id);

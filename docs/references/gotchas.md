@@ -49,9 +49,20 @@ to do instead.
   `id` silently shifts every weight one column left.
 - `modernc.org/sqlite` has FTS5 and the porter tokenizer built in: no build tag or DSN option
   (`internal/store/fts5_test.go`).
-- Never rename a new database over an open one in WAL mode: journal and WAL files are found by name, so old and
-  new readers share `-wal`/`-shm` and can corrupt it (sqlite.org/howtocorrupt.html § 2.5). Write a temp file with
-  the rollback journal, rename it, and open readers read-only with `immutable=1`.
+- Never rename or delete a database that readers may hold open: journal and WAL files are found by name, so old
+  and new connections share `-wal`/`-shm` and can corrupt it (sqlite.org/howtocorrupt.html § 2.5). `store`
+  updates `index.db` in place instead, and drops tables rather than the file on a schema change.
+- Keep read transactions short: a checkpoint cannot pass a reader's open snapshot, so the `-wal` file grows until
+  it closes. One read transaction per query (`Dump`'s queries share one, to see one version).
+- The system `sqlite3` on macOS cannot open the index read-only (`-readonly` or `file:…?mode=ro`) once the
+  writer has closed and SQLite has removed `-wal`/`-shm`; the same `mode=ro` through `modernc.org/sqlite`, as
+  compass's readers use, can. Query it by hand with plain `sqlite3`.
+- `modernc.org/sqlite` cuts a plain file name at its first `?` and drops SQLite's URI parameters (`mode`,
+  `immutable`) from it: open every database through `store`'s `fileURI`, which builds a `file:` URI.
+- Writers need `_txlock=immediate` (with `_busy_timeout`): a default deferred transaction takes the write lock
+  only at its first write, and two that both read first fail with SQLITE_BUSY instead of waiting.
+- Dropping an FTS5 table drops its shadow tables (`<name>_data`, `_idx`, `_content`, `_docsize`, `_config`),
+  which `sqlite_master` also lists: drop with `IF EXISTS` when dropping every table.
 - Each new connection to `":memory:"` is a separate, empty database. In tests, `db.SetMaxOpenConns(1)`.
 
 ## MCP

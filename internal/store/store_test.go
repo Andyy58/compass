@@ -1,9 +1,9 @@
 package store
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +49,7 @@ func sample() model.Index {
 
 const sampleDump = `== meta
 module | example.com/m
-schema_version | 1
+schema_version | 2
 == packages
 example.com/m/a | a | a | ok | []
 example.com/m/b | b | b | type_errors | ["b/b.go:3:2: undefined: x"]
@@ -77,47 +77,51 @@ func dump(t *testing.T, path string) string {
 	return got
 }
 
-// entries lists the names in dir.
-func entries(t *testing.T, dir string) []string {
-	t.Helper()
-	des, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, de := range des {
-		names = append(names, de.Name())
-	}
-	return names
-}
-
+// TestRoundTrip writes and dumps the sample, in a new folder whose name holds '?' and '#', which a plain file
+// name would cut short (fileURI).
 func TestRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sub", "index.db") // the folder is created
+	dir := filepath.Join(t.TempDir(), "a?b#c") // the folder is created
+	path := filepath.Join(dir, "index.db")
 	if err := Write(path, sample()); err != nil {
 		t.Fatal(err)
 	}
 	if got := dump(t, path); got != sampleDump {
 		t.Errorf("dump:\n%s\nwant:\n%s", got, sampleDump)
 	}
+	sidesOnly(t, dir)
 }
 
-// TestReplace checks that a write replaces the index at path, and that a failed write leaves it untouched and
-// leaves no temp file behind.
+// sidesOnly fails unless dir holds index.db and, at most, its WAL side files: no temp or journal file.
+func sidesOnly(t *testing.T, dir string) {
+	t.Helper()
+	des, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, de := range des {
+		if name := de.Name(); name != "index.db" && name != "index.db-wal" && name != "index.db-shm" {
+			t.Errorf("folder holds %s; want only index.db and its WAL files", name)
+		}
+	}
+}
+
+// TestReplace checks that a write over an existing index replaces it, that writing the same index twice gives
+// the same dump, and that a write failing partway rolls back to the previous index.
 func TestReplace(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "index.db")
 	first := sample()
 	first.Module = "example.com/first"
-	if err := Write(path, first); err != nil {
-		t.Fatal(err)
-	}
-	if err := Write(path, sample()); err != nil {
-		t.Fatal(err)
+	for _, idx := range []model.Index{first, sample(), sample()} {
+		if err := Write(path, idx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if got := dump(t, path); got != sampleDump {
-		t.Fatalf("after a second write, dump:\n%s\nwant the second index", got)
+		t.Fatalf("after writing over an index, dump:\n%s\nwant the sample", got)
 	}
 	bad := sample()
+	bad.Module = "example.com/bad"
 	bad.Facts[1].Symbols = append(bad.Facts[1].Symbols, bad.Facts[1].Symbols[0]) // the same ID twice
 	if err := Write(path, bad); err == nil {
 		t.Fatal("a write with a duplicate symbol ID succeeded")
@@ -125,22 +129,165 @@ func TestReplace(t *testing.T) {
 	if got := dump(t, path); got != sampleDump {
 		t.Errorf("a failed write changed the index:\n%s", got)
 	}
-	if got := entries(t, dir); !slices.Equal(got, []string{"index.db"}) {
-		t.Errorf("folder holds %v, want only index.db", got)
+	sidesOnly(t, dir)
+}
+
+// TestRemovedPackage checks that a package no longer in the index loses its rows: writing a smaller index over
+// the sample gives the same dump as writing it to a new file.
+func TestRemovedPackage(t *testing.T) {
+	small := sample()
+	small.Packages, small.Files, small.Facts = small.Packages[:1], small.Files[:1], small.Facts[:1]
+	small.Implements = nil
+	over := filepath.Join(t.TempDir(), "index.db")
+	fresh := filepath.Join(t.TempDir(), "index.db")
+	for _, w := range []struct {
+		path string
+		idx  model.Index
+	}{{over, sample()}, {over, small}, {fresh, small}} {
+		if err := Write(w.path, w.idx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := dump(t, over), dump(t, fresh); got != want {
+		t.Errorf("written over the sample:\n%s\nwritten fresh:\n%s", got, want)
 	}
 }
 
-// TestNoSideFiles checks that writing and then reading leaves only index.db: no -wal, -shm or -journal file
-// that a reader of a later index could pick up by name (docs/decisions.md, 2026-12-14).
-func TestNoSideFiles(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "index.db")
+// TestReplacePackage checks M3's update: replacing one package's rows in place gives the same dump as writing
+// the whole changed index.
+func TestReplacePackage(t *testing.T) {
+	changed := sample()
+	b := &changed.Facts[1]
+	b.Symbols[0].EndLine = 7
+	b.Uses = b.Uses[:1]
+	path := filepath.Join(t.TempDir(), "index.db")
+	want := filepath.Join(t.TempDir(), "index.db")
 	if err := Write(path, sample()); err != nil {
 		t.Fatal(err)
 	}
-	// Bytes 18 and 19 of the header are the file format's write and read versions: 1 for a rollback journal,
-	// 2 for WAL. A WAL database stays WAL after its last connection closes, and a reader opened immutable does
-	// not report it, so the header is the place to look.
+	if err := Write(want, changed); err != nil {
+		t.Fatal(err)
+	}
+	uri, err := fileURI(path, writerParams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replacePackage(tx, *b); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got, w := dump(t, path), dump(t, want); got != w {
+		t.Errorf("after replacePackage:\n%s\nwant:\n%s", got, w)
+	}
+}
+
+// TestSchemaBump checks that an index with another schema version is rebuilt in place: its old tables go (an
+// FTS5 table among them, whose shadow tables go with it), the new index is whole, and the file is the same file.
+func TestSchemaBump(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index.db")
+	if err := Write(path, sample()); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE meta SET value = '0' WHERE key = 'schema_version';
+		CREATE TABLE leftover (x); CREATE VIRTUAL TABLE old_fts USING fts5(x); DROP INDEX uses_from`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if err := Write(path, sample()); err != nil {
+		t.Fatal(err)
+	}
+	if got := dump(t, path); got != sampleDump {
+		t.Errorf("after a schema bump, dump:\n%s\nwant the sample", got)
+	}
+	r, err := openReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var leftover, usesFrom int
+	r.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name LIKE 'leftover' OR name LIKE 'old_fts%'`).Scan(&leftover)
+	r.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = 'uses_from'`).Scan(&usesFrom)
+	if leftover != 0 || usesFrom != 1 {
+		t.Errorf("after a schema bump: leftover table %d, uses_from index %d; want 0 and 1", leftover, usesFrom)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) {
+		t.Error("the schema bump replaced the file; it must be rebuilt in place")
+	}
+}
+
+// TestReaderDuringWrite checks that a reader inside a read transaction keeps seeing the index it started with
+// while a write replaces it, and that a read after the write sees the new index.
+func TestReaderDuringWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index.db")
+	if err := Write(path, sample()); err != nil {
+		t.Fatal(err)
+	}
+	r, err := openReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	count := func(q interface {
+		QueryRow(string, ...any) *sql.Row
+	}) int {
+		var n int
+		if err := q.QueryRow(`SELECT count(*) FROM symbols`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	tx, err := r.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(tx); n != 3 {
+		t.Fatalf("before the write: %d symbols, want 3", n)
+	}
+	bigger := sample()
+	bigger.Facts[0].Symbols = append(bigger.Facts[0].Symbols, model.Symbol{ID: "example.com/m/a#J",
+		Kind: model.KindInterface, Name: "J", Pkg: "example.com/m/a", File: "a/a.go", StartLine: 9, EndLine: 9})
+	if err := Write(path, bigger); err != nil {
+		t.Fatalf("write while a reader is open: %v", err)
+	}
+	if n := count(tx); n != 3 {
+		t.Errorf("inside the read transaction after the write: %d symbols, want still 3", n)
+	}
+	tx.Rollback()
+	if n := count(r); n != 4 {
+		t.Errorf("after the write: %d symbols, want 4", n)
+	}
+}
+
+// TestWAL checks the file is in WAL mode (header bytes 18 and 19, the write and read versions, are 2) and that a
+// read-only open cannot write.
+func TestWAL(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index.db")
+	if err := Write(path, sample()); err != nil {
+		t.Fatal(err)
+	}
 	header := make([]byte, 20)
 	f, err := os.Open(path)
 	if err != nil {
@@ -150,42 +297,41 @@ func TestNoSideFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
-	if header[18] != 1 || header[19] != 1 {
-		t.Errorf("file format versions %d/%d, want 1/1 (rollback journal, not WAL)", header[18], header[19])
+	if header[18] != 2 || header[19] != 2 {
+		t.Errorf("file format versions %d/%d, want 2/2 (WAL)", header[18], header[19])
 	}
 	db, err := openReadOnly(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM symbols`).Scan(&n); err != nil || n != 3 {
-		t.Fatalf("read %d symbols (%v), want 3", n, err)
-	}
-	if got := entries(t, dir); !slices.Equal(got, []string{"index.db"}) {
-		t.Errorf("while open for reading, folder holds %v, want only index.db", got)
-	}
+	defer db.Close()
 	if _, err := db.Exec(`DELETE FROM meta`); err == nil || !strings.Contains(err.Error(), "readonly") {
 		t.Errorf("a write through the read-only open gave %v, want a readonly error", err)
 	}
-	db.Close()
-	if got := entries(t, dir); !slices.Equal(got, []string{"index.db"}) {
-		t.Errorf("folder holds %v, want only index.db", got)
-	}
 }
 
-// TestOddPath writes and reads an index in a folder whose name holds '?' and '#', which a plain file name would
-// cut short (fileURI).
-func TestOddPath(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "a?b#c")
-	path := filepath.Join(dir, "index.db")
-	if err := Write(path, sample()); err != nil {
+// TestForeignFile checks that Write refuses a SQLite file that is not an index rather than drop its tables.
+func TestForeignFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := dump(t, path); got != sampleDump {
-		t.Errorf("dump:\n%s\nwant the sample", got)
+	if _, err := db.Exec(`CREATE TABLE app (x); INSERT INTO app VALUES (1)`); err != nil {
+		t.Fatal(err)
 	}
-	if got := entries(t, dir); !slices.Equal(got, []string{"index.db"}) {
-		t.Errorf("folder holds %v, want only index.db", got)
+	db.Close()
+	if err := Write(path, sample()); err == nil || !strings.Contains(err.Error(), "not a compass index") {
+		t.Fatalf("Write over another app's database gave %v, want a refusal", err)
+	}
+	r, err := openReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var n int
+	if err := r.QueryRow(`SELECT count(*) FROM app`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("the other app's table holds %d rows (%v), want its 1 row untouched", n, err)
 	}
 }
 
@@ -199,6 +345,17 @@ func TestDefaultPath(t *testing.T) {
 	if a == b || !strings.HasPrefix(a, filepath.Join(cache, "compass")+string(filepath.Separator)) ||
 		filepath.Base(a) != "index.db" || len(filepath.Base(filepath.Dir(a))) != 16 {
 		t.Errorf("DefaultPath gave %s and %s, want distinct <cache>/compass/<16 hex>/index.db", a, b)
+	}
+	// One repo reached through a symlink gets the same index.
+	dir := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	viaDir, _ := DefaultPath(dir)
+	viaLink, _ := DefaultPath(link)
+	if viaDir != viaLink {
+		t.Errorf("DefaultPath gave %s for the folder and %s through a symlink to it, want the same", viaDir, viaLink)
 	}
 }
 

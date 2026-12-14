@@ -1,6 +1,6 @@
 == meta
 module | example.com/shop
-schema_version | 1
+schema_version | 2
 == packages
 example.com/shop/api | api | api | ok | []
 example.com/shop/auth | auth | auth | ok | []

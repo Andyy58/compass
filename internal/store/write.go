@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
@@ -18,12 +19,16 @@ import (
 )
 
 // DefaultPath returns where the index of the repo at root lives: the user's cache folder (on macOS
-// ~/Library/Caches), then compass, then the first 16 hex characters of the SHA-256 of root's absolute path.
+// ~/Library/Caches), then compass, then the first 16 hex characters of the SHA-256 of root's absolute path with
+// symlinks resolved.
 // It is outside the repo so it never shows in git status or M4's file watcher (ARCHITECTURE.md § Data on disk).
 func DefaultPath(root string) (string, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real // one repo reached by two spellings (a symlinked folder, /tmp on macOS) gets one index
 	}
 	cache, err := os.UserCacheDir()
 	if err != nil {
@@ -33,77 +38,145 @@ func DefaultPath(root string) (string, error) {
 	return filepath.Join(cache, "compass", hex.EncodeToString(sum[:])[:16], "index.db"), nil
 }
 
-// Write writes idx as a new index at path, replacing any index there in one step: readers see the old file or
-// the new one, never half of either. The rows go to a uniquely named temp file beside path in one transaction,
-// which is then renamed over path; on any error the temp file is removed and path is left as it was.
-//
-// The journal is SQLite's default rollback journal, never WAL: journal and WAL files are found by the database's
-// name, so renaming over a database that readers have open in WAL mode can corrupt it (docs/decisions.md,
-// 2026-12-14). Nothing writes path in place, so its readers can open it immutable.
-func Write(path string, idx model.Index) (err error) {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+// writerParams open the index for writing: WAL, so readers keep reading while a write runs; the write lock
+// taken when a transaction begins (immediate), so two writers queue rather than fail on a lock upgrade; and a
+// second writer waits up to 5 s for the first.
+const writerParams = "_busy_timeout=5000&_journal_mode=WAL&_txlock=immediate"
+
+// Write makes the index at path hold idx, updating the file in place in one transaction: readers see the
+// previous index or this one, never a mix, and a failure rolls back to the previous index. The file is never
+// deleted or renamed, since readers may hold it open (docs/decisions.md, 2026-12-14). A missing file is created;
+// an existing index of any schema version is rebuilt; any other SQLite file with tables is refused.
+func Write(path string, idx model.Index) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
-	tmp, err := os.CreateTemp(dir, "index-*.db.tmp")
-	if err != nil {
-		return fmt.Errorf("store: %w", err)
-	}
-	name := tmp.Name()
-	tmp.Close()
-	defer func() {
-		if err != nil {
-			os.Remove(name)
-			os.Remove(name + "-journal")
-		}
-	}()
-	uri, err := fileURI(name, "")
+	uri, err := fileURI(path, writerParams)
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
 	db, err := sql.Open("sqlite", uri)
 	if err != nil {
-		return fmt.Errorf("store: open %s: %w", name, err)
+		return fmt.Errorf("store: open %s: %w", path, err)
 	}
-	db.SetMaxOpenConns(1) // one connection, so the pragma below holds for every statement
-	if err := fill(db, idx); err != nil {
-		db.Close()
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
 		return fmt.Errorf("store: write %s: %w", path, err)
 	}
-	if err := db.Close(); err != nil {
-		return fmt.Errorf("store: close %s: %w", name, err)
+	if err := writeAll(tx, idx); err != nil {
+		tx.Rollback()
+		return fmt.Errorf("store: write %s: %w", path, err)
 	}
-	if err := os.Rename(name, path); err != nil {
-		return fmt.Errorf("store: %w", err)
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: write %s: %w", path, err)
+	}
+	return db.Close()
+}
+
+// writeAll replaces everything in the index with idx. A full write throws every row away, so it drops the
+// tables and recreates them, inserts, and builds the indexes last, which on x/tools is about twice as fast as
+// replacing package by package with the indexes in place. It is all one transaction, so readers still see old
+// or new, and a schema version mismatch needs nothing more.
+func writeAll(tx *sql.Tx, idx model.Index) error {
+	if err := dropTables(tx); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(tables); err != nil {
+		return err
+	}
+	for _, pf := range idx.Facts {
+		if err := insertPackage(tx, pf); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(indexes); err != nil {
+		return err
+	}
+	return insertGlobal(tx, idx)
+}
+
+// dropTables drops every table of an existing index. A file with tables but no meta.schema_version is not an
+// index, and is refused rather than emptied: --index may name any file.
+func dropTables(tx *sql.Tx) error {
+	rows, err := tx.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return err
+		}
+		names = append(names, name)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	var version string
+	if err := tx.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&version); err != nil {
+		return fmt.Errorf("not a compass index (no meta.schema_version), not overwriting it: %w", err)
+	}
+	for _, name := range names {
+		// IF EXISTS: dropping an FTS5 table also drops its shadow tables, which are listed too.
+		if _, err := tx.Exec(`DROP TABLE IF EXISTS "` + strings.ReplaceAll(name, `"`, `""`) + `"`); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// fill creates the tables, inserts every row in one transaction, then builds the indexes.
-func fill(db *sql.DB, idx model.Index) error {
-	if _, err := db.Exec(`PRAGMA journal_mode = DELETE`); err != nil {
+// replacePackage replaces one package's rows with pf's: its symbols (by pkg) and its uses (by owner_pkg). It is
+// the update M3 runs, in one transaction, for each package that changed; the indexes on pkg and owner_pkg keep
+// it from scanning the tables.
+func replacePackage(tx *sql.Tx, pf model.PackageFacts) error {
+	if _, err := tx.Exec(`DELETE FROM symbols WHERE pkg = ?`, pf.Package); err != nil {
 		return err
 	}
-	if _, err := db.Exec(tables); err != nil {
+	if _, err := tx.Exec(`DELETE FROM uses WHERE owner_pkg = ?`, pf.Package); err != nil {
 		return err
 	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	if err := insertAll(tx, idx); err != nil {
-		tx.Rollback()
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	_, err = db.Exec(createIndexes)
-	return err
+	return insertPackage(tx, pf)
 }
 
-// insertAll inserts idx's rows into the tables, one prepared statement per table.
-func insertAll(tx *sql.Tx, idx model.Index) error {
+// insertPackage inserts pf's symbols and uses.
+func insertPackage(tx *sql.Tx, pf model.PackageFacts) error {
+	if len(pf.Symbols) > 0 {
+		syms, err := tx.Prepare(`INSERT INTO symbols VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer syms.Close()
+		for _, s := range pf.Symbols {
+			if _, err := syms.Exec(s.ID, s.Kind, s.Name, s.Parent, s.Pkg, s.File, s.StartLine, s.EndLine,
+				s.Signature, s.Doc, s.Hash); err != nil {
+				return fmt.Errorf("symbol %s: %w", s.ID, err)
+			}
+		}
+	}
+	if len(pf.Uses) > 0 {
+		uses, err := tx.Prepare(`INSERT INTO uses VALUES (?, ?, ?, ?, ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer uses.Close()
+		for _, u := range pf.Uses {
+			if _, err := uses.Exec(u.From, u.To, u.File, u.Line, u.How, pf.Package); err != nil {
+				return fmt.Errorf("use %s -> %s: %w", u.From, u.To, err)
+			}
+		}
+	}
+	return nil
+}
+
+// insertGlobal inserts the whole-index rows: meta, packages, files and implements.
+func insertGlobal(tx *sql.Tx, idx model.Index) error {
 	meta, err := tx.Prepare(`INSERT INTO meta VALUES (?, ?)`)
 	if err != nil {
 		return err
@@ -143,29 +216,6 @@ func insertAll(tx *sql.Tx, idx model.Index) error {
 			return fmt.Errorf("file %s: %w", f.Path, err)
 		}
 	}
-	syms, err := tx.Prepare(`INSERT INTO symbols VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer syms.Close()
-	uses, err := tx.Prepare(`INSERT INTO uses VALUES (?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer uses.Close()
-	for _, pf := range idx.Facts {
-		for _, s := range pf.Symbols {
-			if _, err := syms.Exec(s.ID, s.Kind, s.Name, s.Parent, s.Pkg, s.File, s.StartLine, s.EndLine,
-				s.Signature, s.Doc, s.Hash); err != nil {
-				return fmt.Errorf("symbol %s: %w", s.ID, err)
-			}
-		}
-		for _, u := range pf.Uses {
-			if _, err := uses.Exec(u.From, u.To, u.File, u.Line, u.How, pf.Package); err != nil {
-				return fmt.Errorf("use %s -> %s: %w", u.From, u.To, err)
-			}
-		}
-	}
 	impls, err := tx.Prepare(`INSERT INTO implements VALUES (?, ?, ?)`)
 	if err != nil {
 		return err
@@ -191,14 +241,15 @@ func fileURI(path, query string) (string, error) {
 	return u.String(), nil
 }
 
-// openReadOnly opens the index at path for reading only. immutable=1 tells SQLite the file never changes while
-// open, which holds because Write only ever renames a new file over it: no locks, no journal check, no side
-// files.
+// openReadOnly opens the index at path for reading only. Writes happen in place, so a reader sees a consistent
+// version only inside one read transaction: run each query (or Dump's set of queries) in one, and keep it short,
+// since a checkpoint cannot pass an open reader and the WAL grows meanwhile. A reader may wait up to 5 s for a
+// lock while a writer finishes a checkpoint.
 func openReadOnly(path string) (*sql.DB, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("store: %w", err) // mode=ro would fail later with a vaguer message
 	}
-	uri, err := fileURI(path, "mode=ro&immutable=1")
+	uri, err := fileURI(path, "mode=ro&_busy_timeout=5000")
 	if err != nil {
 		return nil, err
 	}

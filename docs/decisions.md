@@ -55,10 +55,10 @@ counted. Test files are not indexed in M1 (`Tests: false`).
 
 ## 2026-12-09 — Storage: one SQLite file, outside the repo
 
-SQLite is the source of truth, the full-text search engine (FTS5, BM25) and the unit of atomic replacement. Driver
-`modernc.org/sqlite` (pure Go, no cgo), pending a check that its FTS5 works. A full rebuild writes a uniquely
-named temp file and renames it into place, with the default rollback journal (WAL dropped 2026-12-14: see Save,
-M1 step 5). The file lives in `~/Library/Caches/compass/`, not in the repo. A schema-version mismatch means rebuild; there are no migrations.
+SQLite is the source of truth and the full-text search engine (FTS5, BM25). Driver `modernc.org/sqlite` (pure Go,
+no cgo), pending a check that its FTS5 works. Writes update `index.db` in place, in WAL mode, one transaction each
+(see Save, M1 step 5, 2026-12-14). The file lives in `~/Library/Caches/compass/`, not in the repo. A
+schema-version mismatch means rebuild; there are no migrations.
 
 ## 2026-12-09 — Repo layout and import rules
 
@@ -220,12 +220,25 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
 
 ## 2026-12-14 — Save (M1 step 5)
 
-- **No WAL.** Renaming a new database over one that is open "results in behavior that is undefined", because
-  journal and WAL files are found by name (sqlite.org/howtocorrupt.html § 2.5); in WAL mode every reader makes
-  `-wal` and `-shm` files that an old and a new reader would share. The index is written to a temp file with the
-  default rollback journal and renamed into place; nothing writes `index.db` itself. Readers open it read-only
-  with `immutable=1`, so they take no locks and make no side files. This holds for full rebuilds (M1–M2); M3
-  updates in place with WAL (below).
+- **In-place updates with WAL** (owner, 2026-12-14; replaces this step's first plan, a temp file renamed over
+  `index.db` with the rollback journal). `store` updates `index.db` itself, in WAL mode, in one transaction:
+  readers see the old index or the new one, never a mix, and a failure rolls back. A full write drops the
+  tables and recreates them, inserts, and builds the indexes last, so a schema version mismatch needs nothing
+  more; a file with tables but no `meta.schema_version` is refused, not emptied (`--index` may name any file). M3
+  replaces only the changed packages' rows (`replacePackage`: symbols by `pkg`, uses by `owner_pkg`, their search
+  rows from step 7) and rewrites the global `implements` rows. The file is never deleted or renamed: renaming or unlinking a database that readers hold open is
+  undefined, because journal and WAL files are found by name (sqlite.org/howtocorrupt.html § 2.5). Readers open
+  read-only (no `immutable=1`, since the file changes) and use one short read transaction per query, so
+  checkpoints are not held back; an occasional VACUUM or full rebuild reclaims space.
+  - *Why:* the write cost follows the change, not the repo (a full write of x/tools is ~200 ms and 25 MB and
+    grows with the repo, which works against M4's live freshness); the schema already supports it (`owner_pkg`,
+    `pkg`, now indexed); one file keeps queries and FTS5's BM25 statistics whole. Done in M1, not M3, so step
+    6's readers are built against the final storage. Cost: a full write is ~55 ms slower than by rename on
+    x/tools (WAL writes each page twice; two more indexes).
+  - *Rejected:* rename-replace of the whole file (every write costs the whole repo, and WAL is unsafe with it);
+    one SQLite file per package, as clangd's per-file shards and Zoekt's shards do: queries would span many files
+    but ATTACH allows 10 by default and 125 at most (x/tools has 216 packages), and each file's FTS5 table keeps
+    its own BM25 statistics, so scores would not compare across files (Lucene merges them across segments).
 - Edge columns are `from_id` / `to_id`, not `from` / `to`, which are SQL keywords.
 - The search table and search documents come in step 7, with the schema version bumped then. Until then body
   words are extracted but not stored.
@@ -240,25 +253,10 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   order and drops the second with its uses, rather than failing the whole index on the primary key.
 - A file's modification time is recorded only when it is older than the start of the load; otherwise it is 0
   (unknown). go/packages reads the bytes before compass can stat the file, so a save in between would pair a new
-  time with old bytes, and M3 would take the file as unchanged. Size is the length of the bytes hashed.
+  time with old bytes, and M3 would take the file as unchanged. A file go/packages did not parse is stat'ed and
+  then read, under the same rule. Size is the length of the bytes hashed.
+- In code that does not compile, a use of the dropped declaration of a duplicated ID points at the kept row
+  (a call to the method `F.Get` reaches the field `F.Get`): the ID is all a use records, and other packages'
+  uses cannot tell the two apart. Accepted for code mid-edit; the next clean index corrects it.
 - `store` opens every database through a `file:` URI: the driver cuts a plain file name at its first `?`, and
   drops SQLite's URI parameters from it.
-
-## 2026-12-14 — M3 updates the index in place, with WAL
-
-- **Decision.** M3 updates the one SQLite database in place, in WAL mode. A changed package is one transaction:
-  delete its rows (symbols by `pkg`, uses by `owner_pkg`, its search rows), insert the new ones, rewrite the
-  global `implements` rows, commit. Readers drop `immutable=1` and use short read transactions, one per query, so
-  checkpoints are not held back; an occasional VACUUM or full rebuild reclaims space. Build this directly in M3,
-  without first measuring the other option below.
-- **Why.** The write cost then follows the change, not the repo: x/tools' full write is ~140 ms and 21 MB and
-  grows with the repo, which works against M4's live freshness. The schema already supports it (`owner_pkg`,
-  `pkg`). One file keeps queries and FTS5's BM25 statistics whole.
-- **What it reverses.** Step 5's "no WAL", for M3's in-place updates only. WAL was rejected because it is unsafe
-  with rename-replace; updating in place removes rename-replace, so that reason no longer applies. Full rebuilds
-  in M1–M2 keep rename-replace and the rollback journal.
-- **Fallback:** extract only changed packages but still write the whole file by rename-replace.
-- **Second choice, rejected for now:** rename-replace at a finer grain, one SQLite file per package (as clangd's
-  per-file shards and Zoekt's shards do). Queries would span many files, but ATTACH allows 10 by default and 125
-  at most (x/tools has 216 packages); and each file's FTS5 table keeps its own BM25 statistics, so scores would
-  not compare across files (Lucene merges them across segments itself).
