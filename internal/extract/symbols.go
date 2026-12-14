@@ -20,7 +20,7 @@ func Package(p load.Package, inModule func(pkgPath string) bool) model.PackageFa
 	if p.Pkg == nil || p.Pkg.TypesInfo == nil {
 		return facts
 	}
-	w := &walker{pkg: p, owns: inModule, info: p.Pkg.TypesInfo, ids: newIDResolver(), callees: map[*ast.Ident]bool{}}
+	w := &walker{pkg: p, owns: inModule, info: p.Pkg.TypesInfo, ids: NewIDs(), callees: map[*ast.Ident]bool{}}
 	for i, f := range p.Pkg.Syntax {
 		var src load.Source
 		if i < len(p.Sources) {
@@ -39,7 +39,7 @@ type walker struct {
 	pkg      load.Package
 	owns     func(pkgPath string) bool // whether an import path is a package of the module
 	info     *types.Info
-	ids      *idResolver
+	ids      *IDs
 	rows     []model.Symbol
 	uses     []model.Use
 	external int                 // uses of symbols outside the module
@@ -57,7 +57,7 @@ func (w *walker) file(f *ast.File, s srcFile) {
 				w.funcDecl(d, s, initID(w.pkg.Path, s.rel, inits), true)
 				continue
 			}
-			id, ok := w.ids.objectID(w.info.Defs[d.Name])
+			id, ok := w.ids.Of(w.info.Defs[d.Name])
 			w.funcDecl(d, s, id, ok)
 		case *ast.GenDecl:
 			for _, spec := range d.Specs {
@@ -116,7 +116,7 @@ func methodParent(id model.SymbolID) model.SymbolID {
 }
 
 func (w *walker) typeSpec(d *ast.GenDecl, ts *ast.TypeSpec, s srcFile) {
-	id, ok := w.ids.objectID(w.info.Defs[ts.Name])
+	id, ok := w.ids.Of(w.info.Defs[ts.Name])
 	if !ok {
 		return
 	}
@@ -200,7 +200,7 @@ func (w *walker) field(parent model.SymbolID, f *ast.Field, s srcFile) {
 	}
 	for _, name := range names {
 		row := member(parent, model.KindField, f, s)
-		id, ok := w.ids.objectID(w.info.Defs[name])
+		id, ok := w.ids.Of(w.info.Defs[name])
 		row.ID, row.Name, row.Signature = id, name.Name, name.Name+" "+typ
 		if embedded {
 			row.Signature = typ
@@ -224,7 +224,7 @@ func (w *walker) ifaceMethod(parent model.SymbolID, f *ast.Field, s srcFile) {
 	}
 	name := f.Names[0]
 	row := member(parent, model.KindIfaceMethod, f, s)
-	id, ok := w.ids.objectID(w.info.Defs[name])
+	id, ok := w.ids.Of(w.info.Defs[name])
 	row.ID, row.Name, row.Signature = id, name.Name, name.Name+s.nodeCode(ft)
 	if w.add(row, ok, s) {
 		w.usesOf(id, s, ft)
@@ -243,7 +243,7 @@ func (w *walker) valueSpec(d *ast.GenDecl, vs *ast.ValueSpec, s srcFile) {
 	qual := byName(w.pkg.Pkg.Types)
 	for i, name := range vs.Names {
 		obj := w.info.Defs[name]
-		id, ok := w.ids.objectID(obj) // false for _
+		id, ok := w.ids.Of(obj) // false for _
 		if !ok {
 			continue
 		}

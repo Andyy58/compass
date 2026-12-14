@@ -27,11 +27,11 @@ func loadShop(t *testing.T) load.Result {
 // TestShopIDs checks that exactly shop's 20 symbols get IDs from their definitions, and that locals,
 // parameters, receivers and results get none.
 func TestShopIDs(t *testing.T) {
-	r := newIDResolver()
+	r := NewIDs()
 	var got []string
 	for _, p := range loadShop(t).Packages {
 		for _, obj := range p.Pkg.TypesInfo.Defs {
-			if id, ok := r.objectID(obj); ok && strings.HasPrefix(string(id), "example.com/shop/") {
+			if id, ok := r.Of(obj); ok && strings.HasPrefix(string(id), "example.com/shop/") {
 				got = append(got, strings.TrimPrefix(string(id), "example.com/shop/"))
 			}
 		}
@@ -67,7 +67,7 @@ func TestShopUsesResolve(t *testing.T) {
 		"Get":          "example.com/shop/auth#Store.Get",
 	}
 	counts := map[string]int{}
-	r := newIDResolver()
+	r := NewIDs()
 	for ident, obj := range api.Pkg.TypesInfo.Uses {
 		w, ok := want[ident.Name]
 		if !ok {
@@ -77,7 +77,7 @@ func TestShopUsesResolve(t *testing.T) {
 			continue // auth.Store the type, in Server's field list
 		}
 		counts[ident.Name]++
-		if got, ok := r.objectID(obj); !ok || got != w {
+		if got, ok := r.Of(obj); !ok || got != w {
 			t.Errorf("use of %s at %v: got %q, %v; want %q", ident.Name, api.Pkg.Fset.Position(ident.Pos()), got, ok, w)
 		}
 	}
@@ -203,9 +203,9 @@ func TestIDShapes(t *testing.T) {
 		{"export data: struct field", find(info.Uses, "Line", 0), "go/token#Position.Line"},
 		{"export data: var", find(info.Uses, "EOF", 0), "io#EOF"},
 	}
-	r := newIDResolver()
+	r := NewIDs()
 	for _, tt := range tests {
-		got, ok := r.objectID(tt.obj)
+		got, ok := r.Of(tt.obj)
 		if ok != (tt.want != "") || got != tt.want {
 			t.Errorf("%s: got %q, %v; want %q", tt.what, got, ok, tt.want)
 		}

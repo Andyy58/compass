@@ -38,7 +38,7 @@ func (w *walker) usesOf(from model.SymbolID, s srcFile, nodes ...ast.Node) {
 // use records one identifier's reference, if it names a symbol.
 func (w *walker) use(from model.SymbolID, ident *ast.Ident, s srcFile) {
 	obj := w.info.Uses[ident]
-	to, ok := w.ids.objectID(obj)
+	to, ok := w.ids.Of(obj)
 	if !ok {
 		return
 	}

@@ -7,24 +7,28 @@ import (
 	"github.com/andyy58/compass/internal/model"
 )
 
-// idResolver turns analyzer objects into symbol IDs (docs/design.md § Symbols). It works from the object
-// alone, so it handles objects of the package being extracted and objects of other packages reached through
-// Uses, including those read from export data. It does not know the module: callers drop IDs outside it.
+// IDs turns analyzer objects into symbol IDs (docs/design.md § Symbols). It works from the object alone, so it
+// handles objects of the package being extracted and objects of other packages reached through Uses, including
+// those read from export data. It does not know the module: callers drop IDs outside it. It is exported for
+// link, whose rows must carry exactly the IDs extract gave the same objects.
 //
-// One resolver serves one extract call; it is not safe for concurrent use.
-type idResolver struct {
+// Make one with NewIDs (the zero value is not usable). One IDs serves one extract call or one link pass; it is not
+// safe for concurrent use.
+type IDs struct {
 	// fieldOwners caches, per package, which package-level named struct declares each field.
 	fieldOwners map[*types.Package]map[*types.Var]*types.TypeName
 }
 
-func newIDResolver() *idResolver {
-	return &idResolver{fieldOwners: map[*types.Package]map[*types.Var]*types.TypeName{}}
+// NewIDs returns an empty IDs.
+func NewIDs() *IDs {
+	return &IDs{fieldOwners: map[*types.Package]map[*types.Var]*types.TypeName{}}
 }
 
-// objectID returns obj's symbol ID, or false if obj is not a symbol: a local, parameter, receiver, result,
-// type parameter, blank name, init function, package name, label, or anything of the universe (error, len,
-// nil, error.Error), which has no package.
-func (r *idResolver) objectID(obj types.Object) (model.SymbolID, bool) {
+// Of returns obj's symbol ID, or false if obj is not a symbol: a local, parameter, receiver, result,
+// type parameter, blank name, package name, label, or anything of the universe (error, len, nil, error.Error),
+// which has no package. It is also false for an init function, which is a symbol but whose ID needs its file and
+// its place among that file's inits, which the object does not carry: extract builds it with initID.
+func (r *IDs) Of(obj types.Object) (model.SymbolID, bool) {
 	if obj == nil || obj.Pkg() == nil || obj.Name() == "_" {
 		return "", false
 	}
@@ -88,7 +92,7 @@ func funcID(fn *types.Func) (model.SymbolID, bool) {
 
 // fieldID gives <pkgpath>#<Type>.<Field> for a field in the own field list of a package-level named struct.
 // Fields of anonymous structs, of structs nested inside a field's type and of local types have no ID.
-func (r *idResolver) fieldID(field *types.Var) (model.SymbolID, bool) {
+func (r *IDs) fieldID(field *types.Var) (model.SymbolID, bool) {
 	// A field of an instantiated struct (List[int].head) is a copy; its origin is the field as declared.
 	field = field.Origin()
 	owners, ok := r.fieldOwners[field.Pkg()]

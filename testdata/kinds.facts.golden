@@ -67,6 +67,222 @@ example.com/kinds/embed#Wrapper.Mutex
 
 example.com/kinds/embed: 1 uses outside the module dropped
 
+example.com/kinds/impls#Any
+  kind interface
+  at   impls/impls.go:22-22
+  sig  type Any interface
+  doc  Any is empty: every type implements it, so it is skipped.
+  hash c268cfd3e91aa928
+
+example.com/kinds/impls#Base
+  kind struct
+  at   impls/impls.go:52-52
+  sig  type Base struct
+  doc  Base gives Promoted its Get.
+  hash b8437fbd7f0c735d
+
+example.com/kinds/impls#Base.Get
+  kind method  parent example.com/kinds/impls#Base
+  at   impls/impls.go:54-54
+  sig  func (Base) Get(id string) (int, error)
+  hash 47e164ef947560ea
+
+example.com/kinds/impls#Buffered
+  kind struct
+  at   impls/impls.go:68-68
+  sig  type Buffered struct
+  doc  Buffered implements Writer through bytes.Buffer.Write, which is outside the module.
+  hash 4427c56c2d8e8f5a
+
+example.com/kinds/impls#Buffered.Buffer
+  kind field  parent example.com/kinds/impls#Buffered
+  at   impls/impls.go:68-68
+  sig  *bytes.Buffer
+  hash c3101b2e56a11e26
+
+example.com/kinds/impls#ByPtr
+  kind struct
+  at   impls/impls.go:44-44
+  sig  type ByPtr struct
+  doc  ByPtr implements Getter only through *ByPtr.
+  hash d62ea53e36f6ef1a
+
+example.com/kinds/impls#ByPtr.Get
+  kind method  parent example.com/kinds/impls#ByPtr
+  at   impls/impls.go:46-46
+  sig  func (*ByPtr) Get(id string) (int, error)
+  hash 44a5fb20f3d6596a
+
+example.com/kinds/impls#ByVal
+  kind struct
+  at   impls/impls.go:37-37
+  sig  type ByVal struct
+  doc  ByVal implements Getter and ReadCloser with value receivers.
+  hash dbbfae3ea157f61a
+
+example.com/kinds/impls#ByVal.Close
+  kind method  parent example.com/kinds/impls#ByVal
+  at   impls/impls.go:41-41
+  sig  func (ByVal) Close()
+  hash 93b22474dec0f0ae
+
+example.com/kinds/impls#ByVal.Get
+  kind method  parent example.com/kinds/impls#ByVal
+  at   impls/impls.go:39-39
+  sig  func (ByVal) Get(id string) (int, error)
+  hash c3457a85b0093e54
+
+example.com/kinds/impls#ByVal.Read
+  kind method  parent example.com/kinds/impls#ByVal
+  at   impls/impls.go:40-40
+  sig  func (ByVal) Read() string
+  hash 0a4598902b7637c2
+
+example.com/kinds/impls#EmbedsGetter
+  kind struct
+  at   impls/impls.go:57-57
+  sig  type EmbedsGetter struct
+  doc  EmbedsGetter implements Getter, but what runs depends on the Getter it holds: no dispatch row.
+  hash d93fce6b4e168d59
+
+example.com/kinds/impls#EmbedsGetter.Getter
+  kind field  parent example.com/kinds/impls#EmbedsGetter
+  at   impls/impls.go:57-57
+  sig  Getter
+  hash 75c1bd6a4d8a9865
+  use  → example.com/kinds/impls#Getter  impls/impls.go:57  other
+
+example.com/kinds/impls#Getter
+  kind interface
+  at   impls/impls.go:10-10
+  sig  type Getter interface
+  doc  Getter is implemented by ByVal, ByPtr, Base, Promoted (through Base) and EmbedsGetter.
+  hash d835d6933bea6abb
+
+example.com/kinds/impls#Getter.Get
+  kind iface_method  parent example.com/kinds/impls#Getter
+  at   impls/impls.go:10-10
+  sig  Get(id string) (int, error)
+  hash a2b1f84d9b3b26cd
+
+example.com/kinds/impls#Lener
+  kind interface
+  at   impls/impls.go:31-31
+  sig  type Lener interface
+  doc  Lener is implemented by the generic List.
+  hash 9a8a3732b15fa1b7
+
+example.com/kinds/impls#Lener.Len
+  kind iface_method  parent example.com/kinds/impls#Lener
+  at   impls/impls.go:31-31
+  sig  Len() int
+  hash e8b5ef9ea87e206c
+
+example.com/kinds/impls#List
+  kind struct
+  at   impls/impls.go:60-60
+  sig  type List[T any] struct
+  doc  List is generic; *List implements Lener.
+  hash 0e6916a76a32ec69
+
+example.com/kinds/impls#List.Len
+  kind method  parent example.com/kinds/impls#List
+  at   impls/impls.go:62-62
+  sig  func (l *List[T]) Len() int
+  hash 70e0640061e79cbe
+  use  → example.com/kinds/impls#List.items  impls/impls.go:62  other
+  body len items
+
+example.com/kinds/impls#List.items
+  kind field  parent example.com/kinds/impls#List
+  at   impls/impls.go:60-60
+  sig  items []T
+  hash 229ebff1fbfde2ec
+
+example.com/kinds/impls#Number
+  kind interface
+  at   impls/impls.go:25-25
+  sig  type Number interface
+  doc  Number is a constraint, not a method set: skipped.
+  hash d674fca00888dfb6
+
+example.com/kinds/impls#Promoted
+  kind struct
+  at   impls/impls.go:49-49
+  sig  type Promoted struct
+  doc  Promoted implements Getter through Base.Get.
+  hash d7334b8acc069084
+
+example.com/kinds/impls#Promoted.Base
+  kind field  parent example.com/kinds/impls#Promoted
+  at   impls/impls.go:49-49
+  sig  Base
+  hash 7b47361aad19bb48
+  use  → example.com/kinds/impls#Base  impls/impls.go:49  other
+
+example.com/kinds/impls#ReadCloser
+  kind interface
+  at   impls/impls.go:16-19
+  sig  type ReadCloser interface
+  doc  ReadCloser embeds Reader: Read's dispatch rows start from Reader.Read.
+  hash 736bd58002eae27b
+  use  → example.com/kinds/impls#Reader  impls/impls.go:17  other
+
+example.com/kinds/impls#ReadCloser.Close
+  kind iface_method  parent example.com/kinds/impls#ReadCloser
+  at   impls/impls.go:18-18
+  sig  Close()
+  hash cdb9a56a4b9218ae
+
+example.com/kinds/impls#Reader
+  kind interface
+  at   impls/impls.go:13-13
+  sig  type Reader interface
+  doc  Reader is embedded by ReadCloser.
+  hash 1899748801016512
+
+example.com/kinds/impls#Reader.Read
+  kind iface_method  parent example.com/kinds/impls#Reader
+  at   impls/impls.go:13-13
+  sig  Read() string
+  hash d36ebb65d673c1b2
+
+example.com/kinds/impls#Same
+  kind type
+  at   impls/impls.go:65-65
+  sig  type Same = ByVal
+  doc  Same is an alias: it would repeat ByVal's rows, so it is skipped.
+  hash 7f7fdb6e63e65e18
+  use  → example.com/kinds/impls#ByVal  impls/impls.go:65  other
+
+example.com/kinds/impls#Source
+  kind interface
+  at   impls/impls.go:28-28
+  sig  type Source[T any] interface
+  doc  Source is generic: it matches nothing until instantiated, so it is skipped.
+  hash bc26c83f54cebf5f
+
+example.com/kinds/impls#Source.Get
+  kind iface_method  parent example.com/kinds/impls#Source
+  at   impls/impls.go:28-28
+  sig  Get(id string) (T, error)
+  hash be4c91d7deacb1b6
+
+example.com/kinds/impls#Writer
+  kind interface
+  at   impls/impls.go:34-34
+  sig  type Writer interface
+  doc  Writer is implemented by Buffered through a method of bytes.Buffer.
+  hash 0f3719d3a9a00ea2
+
+example.com/kinds/impls#Writer.Write
+  kind iface_method  parent example.com/kinds/impls#Writer
+  at   impls/impls.go:34-34
+  sig  Write(p []byte) (int, error)
+  hash 0663a13cf851efde
+
+example.com/kinds/impls: 1 uses outside the module dropped
+
 example.com/kinds/inits#init@inits/a.go
   kind func
   at   inits/a.go:6-6

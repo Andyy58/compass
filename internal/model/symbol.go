@@ -73,3 +73,19 @@ type PackageFacts struct {
 	Uses         []Use    // sorted by From, File, Line, To, How; one row per occurrence, so rows may repeat
 	ExternalUses int      // references to symbols outside the module, dropped rather than stored
 }
+
+// Rel says what an Implements row relates.
+type Rel string
+
+// The relations of the global pass (docs/design.md § Implements / dispatch).
+const (
+	RelImplements Rel = "implements"    // From is a type, To an interface it implements (through T or *T)
+	RelDispatch   Rel = "dispatches_to" // From is an interface method, To a concrete method a call to it can run
+)
+
+// Implements is one fact of the global pass. These rows belong to no package: they depend on every package.
+type Implements struct {
+	Rel  Rel
+	From SymbolID
+	To   SymbolID
+}

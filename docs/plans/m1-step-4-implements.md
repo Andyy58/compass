@@ -143,6 +143,10 @@ B); interfaces from outside the module; instantiating generic interfaces.
 
 ## Log
 
+- 2026-12-13: commit 1 (link pass) built: shop gives exactly the 4 rows; kinds shows every shape in the plan.
+- 2026-12-13: commit 1 reviewed (Codex, gpt-6.3-astra): types whose method sets expand forever
+  (`struct{ *Node[[]T] }`) are skipped, as are interfaces naming undefined types; the method index reuses the
+  method sets.
 - 2026-12-13: decisions 1–7 settled as recommended; the owner added decision 8 (method-name index from the
   start) and a note for M3's stored method sets (decisions.md, 2026-12-11).
 - 2026-12-13: plan drafted; go/types probed for pointer receivers, promotion, embedded interfaces, interface

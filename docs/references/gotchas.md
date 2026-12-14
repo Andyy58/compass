@@ -16,6 +16,11 @@ to do instead.
   holding one is not `== nil`. Check the field before passing it.
 - Analyzer objects (`types.Object`) are new on every load. Never keep one as an identity; build the string ID.
 - Methods with pointer receivers belong to `*T`, not `T`. Check `types.Implements` with both.
+- `types.NewMethodSet` never returns on a type that embeds a growing instance of itself
+  (`type Node[T any] struct{ *Node[[]T] }`), and go/types may not report the type as an error. Check the embedding
+  chain first (`link.expandsForever`).
+- Every undefined type is the same invalid type, so `types.Implements` matches `M(MissingA)` with `M(MissingB)`.
+  Skip interfaces whose methods mention an invalid type.
 - Without `NeedDeps`, `go list -export` compiles every package, and the compiler re-reports our own parse and
   type errors as unpositioned `ListError`s beginning `# <pkgpath>`. Don't treat a `ListError` as "failed to
   load" when the package has syntax trees; status rules are in `internal/load`.
