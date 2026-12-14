@@ -5,9 +5,12 @@ to do instead.
 
 ## go/packages and go/types
 
-- `x.Name` resolves through two different tables. If `x` is a package name (`auth.Parse`), look up the `Name`
-  identifier in `TypesInfo.Uses`. If `x` is a value (`tok.Valid`, `s.Store.Get`), look up the whole selector in
-  `TypesInfo.Selections`; its receiver type says whether it is an interface call.
+- In `x.Name`, `TypesInfo.Uses` gives the `Name` identifier's object whether `x` is a package (`auth.Parse`) or a
+  value (`tok.Valid`, promoted `w.ID` → `Base.ID`). Don't decide "interface call" from `Selections[sel].Recv()`:
+  through an embedded interface field (`s.Get` on `struct{ auth.Store }`) the receiver is the struct. Ask whether
+  the method object's own receiver is an interface (`extract.how`).
+- `ast.Inspect` on a typed nil (`*ast.BlockStmt` of an assembly func, a nil `*ast.FieldList`) panics; an `ast.Node`
+  holding one is not `== nil`. Check the field before passing it.
 - Analyzer objects (`types.Object`) are new on every load. Never keep one as an identity; build the string ID.
 - Methods with pointer receivers belong to `*T`, not `T`. Check `types.Implements` with both.
 - Without `NeedDeps`, `go list -export` compiles every package, and the compiler re-reports our own parse and

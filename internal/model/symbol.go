@@ -40,9 +40,30 @@ type Symbol struct {
 	Hash      string   // first 16 hex characters of SHA-256 of the declaration's source with its doc
 }
 
-// PackageFacts is everything extracted from one package, labelled with that package. Uses join it in step 3
-// and search documents in step 7.
+// How says how a use refers to its target.
+type How string
+
+// The ways a symbol can be used (docs/design.md § Uses).
+const (
+	HowCall      How = "call"       // a call to a function or concrete method
+	HowIfaceCall How = "iface_call" // a call to a method declared in an interface: dispatch decides what runs
+	HowOther     How = "other"      // anything else: a type named, a field read or set, a method value, a conversion
+)
+
+// Use is one place where a symbol refers to another symbol of the module.
+type Use struct {
+	From SymbolID // the symbol whose body, initializer, signature or declaration holds the reference
+	To   SymbolID // the symbol referred to
+	File string   // relative to the repo root, forward slashes
+	Line int      // line of the referring identifier
+	How  How
+}
+
+// PackageFacts is everything extracted from one package, labelled with that package. Search documents join it
+// in step 7.
 type PackageFacts struct {
-	Package string   // import path of the package the facts came from
-	Symbols []Symbol // sorted by ID
+	Package      string   // import path of the package the facts came from
+	Symbols      []Symbol // sorted by ID
+	Uses         []Use    // sorted by From, File, Line, To, How; one row per occurrence, so rows may repeat
+	ExternalUses int      // references to symbols outside the module, dropped rather than stored
 }

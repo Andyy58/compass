@@ -149,5 +149,8 @@ reuses the splitter); finer `how` roles (read/write/type mention, deferred by th
 
 ## Log
 
+- 2026-12-13: commit 1 (uses) built: HandleLogin check passes; goldens renamed to `*.facts.golden`.
+- 2026-12-13: reviewed (Codex, gpt-6.3-astra): module membership by package not prefix, blank fields, arity
+  in broken specs, parenthesized types, typeUses folded into typeSpec.
 - 2026-12-13: plan drafted. Decisions 1–7 settled with the owner; decision 5's reasoning corrected (embedded
   interface) and that case added to the fixture.

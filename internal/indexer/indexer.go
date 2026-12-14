@@ -60,12 +60,13 @@ func extractAll(ctx context.Context, loaded load.Result) ([]model.PackageFacts, 
 	facts := make([]model.PackageFacts, len(loaded.Packages))
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(runtime.GOMAXPROCS(0))
+	owns := loaded.InModule() // read-only once built, so shared safely
 	for i, p := range loaded.Packages {
 		g.Go(func() error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			facts[i] = extract.Package(p, loaded.Module)
+			facts[i] = extract.Package(p, owns)
 			return nil
 		})
 	}

@@ -184,7 +184,7 @@ Step 9  eval
 - **lookup tables** (`pkg.TypesInfo`), keyed by node:
   - `Defs`: name node where something is declared → the object declared
   - `Uses`: name node where something is used → the object it refers to (many nodes can point to one object)
-  - `Selections`: an `x.Name` node where `x` is a value → which field/method, and the receiver's type (tells us if it's an interface)
+  - `Selections`: an `x.Name` node where `x` is a value → which field/method, and the receiver's type (not used for `iface_call`: see Step 3)
 - an **object** = the analyzer's record of one declaration: kind (Func, Var, Const, TypeName, PkgName, Builtin, Nil), name, package, type, and for methods the receiver type. Vars include fields, params and locals.
 
 Config: `Tests: false` in M1. `load` takes an explicit package list (M3 reuses it). Broken packages are recorded with status `ok` / `type_errors` / `parse_error` / `load_failed` and their errors; everything that loaded is still indexed.
@@ -226,7 +226,7 @@ for each name node in the body:
     if yes:
         build its ID from the object (package + [receiver type] + name)
         decide how:
-            node is the function part of a call → call
+            node is the function part of a call and the object is a function or method → call
               and the method is declared in an interface → iface_call
             otherwise → other
         append use row: (symbol being walked) → (ID), file:line, how, owner_pkg

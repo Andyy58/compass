@@ -12,14 +12,15 @@ import (
 
 // Package returns p's facts: one symbol row for every top-level function, method, type, var and const of
 // the module, every field of its named structs and every method written in its named interfaces, sorted by
-// ID. module is the module path; rows whose ID falls outside it are dropped. A package with no type
-// information gives no rows.
-func Package(p load.Package, module string) model.PackageFacts {
+// ID; and each symbol's uses of other symbols of the module (see usesOf). inModule reports whether an import
+// path is a package of the module (load.Result.InModule); uses of symbols in other packages are counted, not
+// kept. A package with no type information gives no rows.
+func Package(p load.Package, inModule func(pkgPath string) bool) model.PackageFacts {
 	facts := model.PackageFacts{Package: p.Path}
 	if p.Pkg == nil || p.Pkg.TypesInfo == nil {
 		return facts
 	}
-	w := &walker{pkg: p, module: module, info: p.Pkg.TypesInfo, ids: newIDResolver()}
+	w := &walker{pkg: p, owns: inModule, info: p.Pkg.TypesInfo, ids: newIDResolver(), callees: map[*ast.Ident]bool{}}
 	for i, f := range p.Pkg.Syntax {
 		var src load.Source
 		if i < len(p.Sources) {
@@ -28,20 +29,24 @@ func Package(p load.Package, module string) model.PackageFacts {
 		w.file(f, newSrcFile(p.Pkg.Fset, f, src))
 	}
 	slices.SortFunc(w.rows, func(a, b model.Symbol) int { return strings.Compare(string(a.ID), string(b.ID)) })
-	facts.Symbols = w.rows
+	sortUses(w.uses)
+	facts.Symbols, facts.Uses, facts.ExternalUses = w.rows, w.uses, w.external
 	return facts
 }
 
-// walker collects one package's symbol rows.
+// walker collects one package's symbol and use rows.
 type walker struct {
-	pkg    load.Package
-	module string
-	info   *types.Info
-	ids    *idResolver
-	rows   []model.Symbol
+	pkg      load.Package
+	owns     func(pkgPath string) bool // whether an import path is a package of the module
+	info     *types.Info
+	ids      *idResolver
+	rows     []model.Symbol
+	uses     []model.Use
+	external int                 // uses of symbols outside the module
+	callees  map[*ast.Ident]bool // identifiers naming the function of a call, found while walking for uses
 }
 
-// file walks f's top-level declarations, never their bodies.
+// file walks f's top-level declarations.
 func (w *walker) file(f *ast.File, s srcFile) {
 	inits := 0
 	for _, decl := range f.Decls {
@@ -68,13 +73,14 @@ func (w *walker) file(f *ast.File, s srcFile) {
 }
 
 // add appends a row, filling in its package and file, unless its ID did not resolve or is outside the module.
-func (w *walker) add(row model.Symbol, ok bool, s srcFile) {
-	id := string(row.ID)
-	if !ok || !(strings.HasPrefix(id, w.module+"#") || strings.HasPrefix(id, w.module+"/")) {
-		return
+// It reports whether the row was added: only then are the symbol's uses recorded.
+func (w *walker) add(row model.Symbol, ok bool, s srcFile) bool {
+	if !ok || !w.inModule(row.ID) {
+		return false
 	}
 	row.Pkg, row.File = w.pkg.Path, s.rel
 	w.rows = append(w.rows, row)
+	return true
 }
 
 func (w *walker) funcDecl(d *ast.FuncDecl, s srcFile, id model.SymbolID, ok bool) {
@@ -86,7 +92,14 @@ func (w *walker) funcDecl(d *ast.FuncDecl, s srcFile, id model.SymbolID, ok bool
 	row.Signature = s.code(d.Pos(), d.Type.End())
 	row.Doc = docText(d.Doc)
 	row.Hash = s.hash(startWithDoc(d.Doc, d.Pos()), d.End())
-	w.add(row, ok, s)
+	if !w.add(row, ok, s) {
+		return
+	}
+	// The signature and the body; the receiver is left out, or every method would use its own type.
+	w.usesOf(id, s, d.Type)
+	if d.Body != nil { // nil for a function written in assembly
+		w.usesOf(id, s, d.Body)
+	}
 }
 
 // methodParent strips the method name off a method's ID: pkg#T.M → pkg#T.
@@ -121,26 +134,44 @@ func (w *walker) typeSpec(d *ast.GenDecl, ts *ast.TypeSpec, s srcFile) {
 		case *types.Interface:
 			row.Kind = model.KindInterface
 		}
-		switch ts.Type.(type) {
+		switch ast.Unparen(ts.Type).(type) {
 		case *ast.StructType:
 			row.Signature = header + " struct"
 		case *ast.InterfaceType:
 			row.Signature = header + " interface"
 		}
 	}
-	w.add(row, true, s)
-	if alias { // an alias declares no fields or methods of its own
+	if !w.add(row, true, s) {
 		return
 	}
-	switch t := ts.Type.(type) {
+	if ts.TypeParams != nil {
+		w.usesOf(id, s, ts.TypeParams) // the constraints
+	}
+	if alias { // an alias declares no fields or methods of its own; what it names, it uses
+		w.usesOf(id, s, ts.Type)
+		return
+	}
+	// Members with a row record their own uses. What has no row belongs to the type: a blank field's type
+	// (`_ noCopy`), and an interface's embedded interfaces and type terms.
+	switch t := ast.Unparen(ts.Type).(type) {
 	case *ast.StructType:
 		for _, f := range t.Fields.List {
+			if allBlank(f.Names) {
+				w.usesOf(id, s, f.Type)
+				continue
+			}
 			w.field(id, f, s)
 		}
 	case *ast.InterfaceType:
 		for _, f := range t.Methods.List {
+			if len(f.Names) == 0 {
+				w.usesOf(id, s, f.Type)
+				continue
+			}
 			w.ifaceMethod(id, f, s)
 		}
+	default:
+		w.usesOf(id, s, ts.Type)
 	}
 }
 
@@ -176,7 +207,9 @@ func (w *walker) field(parent model.SymbolID, f *ast.Field, s srcFile) {
 		if embedded {
 			row.Signature = typ
 		}
-		w.add(row, ok, s)
+		if w.add(row, ok, s) {
+			w.usesOf(id, s, f.Type)
+		}
 	}
 }
 
@@ -191,7 +224,9 @@ func (w *walker) ifaceMethod(parent model.SymbolID, f *ast.Field, s srcFile) {
 	row := member(parent, model.KindIfaceMethod, f, s)
 	id, ok := w.ids.objectID(w.info.Defs[name])
 	row.ID, row.Name, row.Signature = id, name.Name, name.Name+s.nodeCode(ft)
-	w.add(row, ok, s)
+	if w.add(row, ok, s) {
+		w.usesOf(id, s, ft)
+	}
 }
 
 // valueSpec adds one row per non-blank name of a var or const spec. Its doc also takes the spec's line
@@ -204,7 +239,7 @@ func (w *walker) valueSpec(d *ast.GenDecl, vs *ast.ValueSpec, s srcFile) {
 		end = vs.Comment.End()
 	}
 	qual := byName(w.pkg.Pkg.Types)
-	for _, name := range vs.Names {
+	for i, name := range vs.Names {
 		obj := w.info.Defs[name]
 		id, ok := w.ids.objectID(obj) // false for _
 		if !ok {
@@ -222,6 +257,8 @@ func (w *walker) valueSpec(d *ast.GenDecl, vs *ast.ValueSpec, s srcFile) {
 			row.Signature = "const " + name.Name + " " + types.TypeString(obj.Type(), qual) + " = " +
 				constText(obj.Val())
 		}
-		w.add(row, true, s)
+		if w.add(row, true, s) {
+			w.valueUses(vs, i, id, s)
+		}
 	}
 }

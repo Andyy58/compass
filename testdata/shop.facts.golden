@@ -11,12 +11,22 @@ example.com/shop/api#Server.HandleLogin
   sig  func (s *Server) HandleLogin(raw string) (string, error)
   doc  HandleLogin checks a raw token and returns the stored user ID.
   hash 90a99bbd6d4f8ae7
+  use  → example.com/shop/auth#Parse  api/handler.go:16  call
+  use  → example.com/shop/auth#Token.Valid  api/handler.go:20  call
+  use  → example.com/shop/auth#ErrMalformed  api/handler.go:21  other
+  use  → example.com/shop/api#Server.Store  api/handler.go:23  other
+  use  → example.com/shop/auth#Store.Get  api/handler.go:23  iface_call
+  use  → example.com/shop/auth#Token.UserID  api/handler.go:23  other
+  use  → example.com/shop/auth#Token.UserID  api/handler.go:27  other
 
 example.com/shop/api#Server.Store
   kind field  parent example.com/shop/api#Server
   at   api/handler.go:11-11
   sig  Store auth.Store
   hash 8c7906de9b6e81a6
+  use  → example.com/shop/auth#Store  api/handler.go:11  other
+
+example.com/shop/api: 2 uses outside the module dropped
 
 example.com/shop/auth#ErrMalformed
   kind var
@@ -44,12 +54,16 @@ example.com/shop/auth#MemStore.Get
   at   auth/store.go:13-19
   sig  func (m *MemStore) Get(id string) (*Token, error)
   hash 156f35cbc56a1f56
+  use  → example.com/shop/auth#Token  auth/store.go:13  other
+  use  → example.com/shop/auth#MemStore.tokens  auth/store.go:14  other
+  use  → example.com/shop/auth#ErrNotFound  auth/store.go:16  other
 
 example.com/shop/auth#MemStore.tokens
   kind field  parent example.com/shop/auth#MemStore
   at   auth/store.go:10-10
   sig  tokens map[string]*Token
   hash 8e75f4f1fb92a1d0
+  use  → example.com/shop/auth#Token  auth/store.go:10  other
 
 example.com/shop/auth#Parse
   kind func
@@ -57,6 +71,12 @@ example.com/shop/auth#Parse
   sig  func Parse(s string) (*Token, error)
   doc  Parse turns "user:expiry" into a Token.
   hash 58ab4ea29c8b363b
+  use  → example.com/shop/auth#Token  auth/token.go:23  other
+  use  → example.com/shop/auth#ErrMalformed  auth/token.go:26  other
+  use  → example.com/shop/auth#ErrMalformed  auth/token.go:30  other
+  use  → example.com/shop/auth#Token  auth/token.go:32  other
+  use  → example.com/shop/auth#Token.Expires  auth/token.go:32  other
+  use  → example.com/shop/auth#Token.UserID  auth/token.go:32  other
 
 example.com/shop/auth#Store
   kind interface
@@ -70,6 +90,7 @@ example.com/shop/auth#Store.Get
   at   auth/store.go:5-5
   sig  Get(id string) (*Token, error)
   hash d9143491dbffb7d2
+  use  → example.com/shop/auth#Token  auth/store.go:5  other
 
 example.com/shop/auth#Token
   kind struct
@@ -97,12 +118,21 @@ example.com/shop/auth#Token.Valid
   sig  func (t *Token) Valid(now int64) bool
   doc  Valid reports whether the token has not expired.
   hash 51e9872dbb881bd0
+  use  → example.com/shop/auth#Token.Expires  auth/token.go:37  other
+
+example.com/shop/auth: 4 uses outside the module dropped
 
 example.com/shop/cmd/server#main
   kind func
   at   cmd/server/main.go:10-14
   sig  func main()
   hash 78556db464450acd
+  use  → example.com/shop/api#Server  cmd/server/main.go:11  other
+  use  → example.com/shop/api#Server.Store  cmd/server/main.go:11  other
+  use  → example.com/shop/db#New  cmd/server/main.go:11  call
+  use  → example.com/shop/api#Server.HandleLogin  cmd/server/main.go:12  call
+
+example.com/shop/cmd/server: 1 uses outside the module dropped
 
 example.com/shop/db#DBStore
   kind struct
@@ -116,6 +146,9 @@ example.com/shop/db#DBStore.Get
   at   db/store.go:12-18
   sig  func (d *DBStore) Get(id string) (*auth.Token, error)
   hash 59166e9b84651fd1
+  use  → example.com/shop/auth#Token  db/store.go:12  other
+  use  → example.com/shop/db#DBStore.rows  db/store.go:13  other
+  use  → example.com/shop/auth#ErrNotFound  db/store.go:15  other
 
 example.com/shop/db#DBStore.rows
   kind field  parent example.com/shop/db#DBStore
@@ -123,10 +156,15 @@ example.com/shop/db#DBStore.rows
   sig  rows map[string]*auth.Token
   doc  stand-in for a real database
   hash f4c645b8579971e3
+  use  → example.com/shop/auth#Token  db/store.go:7  other
 
 example.com/shop/db#New
   kind func
   at   db/store.go:10-10
   sig  func New() *DBStore
   hash c1472b33395cd47d
+  use  → example.com/shop/auth#Token  db/store.go:10  other
+  use  → example.com/shop/db#DBStore  db/store.go:10  other
+  use  → example.com/shop/db#DBStore  db/store.go:10  other
+  use  → example.com/shop/db#DBStore.rows  db/store.go:10  other
 

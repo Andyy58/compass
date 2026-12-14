@@ -36,6 +36,17 @@ type Result struct {
 	Packages []Package // packages of this module only, sorted by Path
 }
 
+// InModule returns a test for whether an import path is one of r's packages. Use it, not the module path as a
+// prefix: a nested module (its own go.mod, go.opentelemetry.io/otel/trace inside otel) shares the prefix but
+// is a dependency. It knows only the packages r loaded, so after loading a subset of patterns it is partial.
+func (r Result) InModule() func(pkgPath string) bool {
+	paths := make(map[string]bool, len(r.Packages))
+	for _, p := range r.Packages {
+		paths[p.Path] = true
+	}
+	return func(pkgPath string) bool { return paths[pkgPath] }
+}
+
 // Package is one loaded package of the module, with paths relative to Result.Root.
 type Package struct {
 	Path   string   // import path, e.g. "example.com/shop/auth"

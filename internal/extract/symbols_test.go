@@ -24,15 +24,20 @@ func extractAll(t *testing.T, dir string) []model.PackageFacts {
 		if p.Status != load.StatusOK {
 			t.Fatalf("%s: status %s, errors %v; fixtures must load cleanly", p.Path, p.Status, p.Errors)
 		}
-		out = append(out, Package(p, res.Module))
+		out = append(out, Package(p, res.InModule()))
 	}
 	return out
 }
 
-// render writes facts as text, one block per symbol.
+// render writes facts as text: one block per symbol, with its uses, then each package's count of uses
+// outside the module.
 func render(facts []model.PackageFacts) string {
 	var b strings.Builder
 	for _, pf := range facts {
+		usesFrom := map[model.SymbolID][]model.Use{}
+		for _, u := range pf.Uses {
+			usesFrom[u.From] = append(usesFrom[u.From], u) // keeps their sorted order
+		}
 		for _, s := range pf.Symbols {
 			fmt.Fprintf(&b, "%s\n", s.ID)
 			fmt.Fprintf(&b, "  kind %s", s.Kind)
@@ -44,7 +49,14 @@ func render(facts []model.PackageFacts) string {
 			if s.Doc != "" {
 				fmt.Fprintf(&b, "  doc  %s\n", strings.ReplaceAll(s.Doc, "\n", "\n       "))
 			}
-			fmt.Fprintf(&b, "  hash %s\n\n", s.Hash)
+			fmt.Fprintf(&b, "  hash %s\n", s.Hash)
+			for _, u := range usesFrom[s.ID] {
+				fmt.Fprintf(&b, "  use  → %s  %s:%d  %s\n", u.To, u.File, u.Line, u.How)
+			}
+			b.WriteString("\n")
+		}
+		if pf.ExternalUses > 0 {
+			fmt.Fprintf(&b, "%s: %d uses outside the module dropped\n\n", pf.Package, pf.ExternalUses)
 		}
 	}
 	return b.String()
@@ -84,11 +96,11 @@ func checkGolden(t *testing.T, name, got string) {
 }
 
 func TestShopGolden(t *testing.T) {
-	checkGolden(t, "shop.symbols.golden", render(extractAll(t, "../../testdata/shop")))
+	checkGolden(t, "shop.facts.golden", render(extractAll(t, "../../testdata/shop")))
 }
 
 func TestKindsGolden(t *testing.T) {
-	checkGolden(t, "kinds.symbols.golden", render(extractAll(t, "../../testdata/kinds")))
+	checkGolden(t, "kinds.facts.golden", render(extractAll(t, "../../testdata/kinds")))
 }
 
 // TestShopHas20Symbols is the step's check (docs/design.md § Step 2).
@@ -166,7 +178,7 @@ func B() int { return 2 }
 }
 
 // TestBrokenCode extracts code a user may be in the middle of editing, and testdata/broken: no panic, every
-// ID unique.
+// ID unique, every use naming both ends.
 func TestBrokenCode(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{
@@ -180,6 +192,14 @@ func (T) M() {}
 func (T) M() {} // declared twice
 
 func (x *Renamed) Do() {} // receiver type undefined
+
+func f() int { return 0 }
+func g() int { return 0 }
+
+var A, B, C = f(), g() // more names than values
+
+const Max = 1
+const D, E = Max // one single value for two names
 `,
 		"gen.go": `package m
 
@@ -192,13 +212,21 @@ func G() {}
 		}
 	}
 	rows := map[model.SymbolID]model.Symbol{}
+	uses := map[string]bool{}
 	for _, d := range []string{dir, "../../testdata/broken"} {
 		res, err := load.Load(context.Background(), d, []string{"./..."})
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, p := range res.Packages {
-			for _, s := range Package(p, res.Module).Symbols {
+			facts := Package(p, res.InModule())
+			for _, u := range facts.Uses {
+				uses[string(u.From)+" → "+string(u.To)] = true
+				if u.From == "" || u.To == "" {
+					t.Errorf("%s: use with an empty end: %+v", p.Path, u)
+				}
+			}
+			for _, s := range facts.Symbols {
 				if _, dup := rows[s.ID]; dup {
 					t.Errorf("%s: two rows with ID %s", p.Path, s.ID)
 				}
@@ -208,6 +236,16 @@ func G() {}
 	}
 	if _, ok := rows["example.com/m#T.M"]; !ok {
 		t.Error("T.M is missing")
+	}
+	// A value still goes to its name when the counts don't match.
+	for _, want := range []string{"example.com/m#A → example.com/m#f", "example.com/m#B → example.com/m#g",
+		"example.com/m#D → example.com/m#Max"} {
+		if !uses[want] {
+			t.Errorf("missing use %s", want)
+		}
+	}
+	if uses["example.com/m#E → example.com/m#Max"] {
+		t.Error("E has no value but got a use of Max")
 	}
 	// A //line directive must not move the row's lines out of its own file.
 	if g := rows["example.com/m#G"]; g.File != "gen.go" || g.StartLine != 4 {

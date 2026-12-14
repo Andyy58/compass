@@ -171,6 +171,8 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
 - In `var a, b = f(), g()` value *i* belongs to name *i*; a single multi-value call belongs to every name; uses
   under a blank `_` are dropped, since there is no symbol to own them.
 - One row per occurrence, duplicates allowed: M2 uses the counts as edge weights.
-- Uses of symbols outside the module are dropped and counted per package; the index summary shows the count.
+- Uses of symbols outside the module are dropped and counted per package; the index summary shows the count. "In
+  the module" means one of the packages `load` found (`load.Result.InModule`), not the module path as a prefix:
+  a nested module with its own go.mod is a dependency.
 - Body words are a field on `Symbol`; step 5 writes them to the search table, not the symbols table.
 - Goldens become one per fixture (`*.facts.golden`), each symbol's block listing its uses and body words.
