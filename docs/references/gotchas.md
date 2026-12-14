@@ -16,7 +16,12 @@ to do instead.
 - A missing import puts its "not found" `ListError` on the placeholder package in `pkg.Imports`, not on the
   importer, which gets only a `TypeError` ("could not import ...").
 - Broken code leaves holes: a name with no `Uses` entry is skipped, not an error. Errors in one package spread to
-  its importers.
+  its importers. A method on an undefined type has no ID, and a method declared twice gets two objects but only
+  the first is attached to its type: build IDs only for methods `declaredOn` their type.
+- go/packages keeps no source bytes. `load` sets `Config.ParseFile` to capture them; the hook must parse with the
+  default mode (`parser.AllErrors|parser.ParseComments`) and is called from several goroutines at once.
+- `token.File.Line` follows `//line` directives (goyacc and cgo output use them), so a line can belong to
+  another file. Use `PositionFor(pos, false)` when the line must match the file being read.
 
 ## SQLite and FTS5
 

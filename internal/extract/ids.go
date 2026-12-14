@@ -80,6 +80,9 @@ func funcID(fn *types.Func) (model.SymbolID, bool) {
 	if owner.Pkg() == nil || owner.Parent() != owner.Pkg().Scope() {
 		return "", false // a local interface type's methods are not symbols
 	}
+	if !declaredOn(named.Origin(), fn) {
+		return "", false // a duplicate declaration, which go/types did not attach to the type
+	}
 	return symbolID(owner.Pkg(), owner.Name()+"."+fn.Name()), true
 }
 
@@ -151,4 +154,23 @@ func initID(pkgPath, relFile string, n int) model.SymbolID {
 // symbolID joins a package path and a name within it.
 func symbolID(pkg *types.Package, name string) model.SymbolID {
 	return model.SymbolID(pkg.Path() + "#" + name)
+}
+
+// declaredOn reports whether fn is one of named's own methods: for an interface, one written in it; otherwise
+// a method declared with named as receiver. A method declared twice is attached once; the copy is not.
+func declaredOn(named *types.Named, fn *types.Func) bool {
+	if iface, ok := named.Underlying().(*types.Interface); ok {
+		for i := range iface.NumExplicitMethods() {
+			if iface.ExplicitMethod(i) == fn {
+				return true
+			}
+		}
+		return false
+	}
+	for i := range named.NumMethods() {
+		if named.Method(i) == fn {
+			return true
+		}
+	}
+	return false
 }

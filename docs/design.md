@@ -204,7 +204,7 @@ for each top-level declaration:
     var / const block     → one row per name declared
 ```
 
-Name, lines and doc are read off the declaration node; the ID and signature use the `Defs` lookup (package path, receiver type). Each type's method list is left to Step 4 (decisions.md, 2026-12-11).
+Name, lines and doc are read off the declaration node (fields, vars and consts also take their end-of-line comment as doc, and a const's signature shows its value: decisions.md, 2026-12-11); the ID and signature use the `Defs` lookup (package path, receiver type). Each type's method list is left to Step 4 (decisions.md, 2026-12-11).
 
 **Check:** `shop` gives the 20 symbols above.
 

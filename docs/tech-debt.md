@@ -6,8 +6,10 @@ One line each: what the shortcut is, and what would retire it. Remove the line w
   and add a check that the file matches.
 - The repo-rule check finds stdout writes by name (`fmt.Print*`, `os.Stdout`), not by flow: output passed through
   an `io.Writer` that happens to be stdout is not caught → tighten if one slips through.
-- cgo packages are not handled: `load` lists `GoFiles`, and extraction will pair syntax trees with `CompiledGoFiles`,
-  which differ when cgo generates files → handle cgo if a target repo needs it.
+- cgo packages are not handled: their syntax trees are parsed from cgo's generated files in the build cache, so
+  their rows get an absolute, machine-specific `File` and about a dozen generated symbols (`_Cfunc_*`, some IDs
+  with a build hash) → map those files back to the package's `GoFiles` through their `//line` directives and drop
+  what has no source there, if a target repo needs cgo.
 - Import cycles, and packages whose files declare different package names but still return syntax trees, may be
   given `ok`/`type_errors` instead of `load_failed` (their errors still show with `-v`) → add a fixture and a
   rule if a real repo hits one.

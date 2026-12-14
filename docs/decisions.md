@@ -133,6 +133,10 @@ plan and the harness rules, and the owner reviews it before the next starts.
 - Method lists for the implements pass are left to step 4.
 - Extraction runs in parallel (`errgroup`, one goroutine per CPU); `extract` is pure, and `-race` checks it.
 
+  To keep it pure, `load` keeps the bytes each file was parsed from (`Package.Sources`) for signatures and hashes.
+- Types from other packages print with their package name, as written (`var Client *http.Client`); float
+  constants print in decimal (`= 0.75`). Lines ignore `//line` directives, so they always match `File`.
+  (2026-12-13, from review.)
 ## 2026-12-11 — Direction for the implements pass (M1 step 4, M3)
 
 Storing method sets is where this ends up; step 4's measurements decide when to switch, not whether.

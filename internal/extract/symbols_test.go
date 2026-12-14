@@ -164,3 +164,53 @@ func B() int { return 2 }
 		t.Errorf("only A changed but B's hash did: %s then %s", before["B"], after["B"])
 	}
 }
+
+// TestBrokenCode extracts code a user may be in the middle of editing, and testdata/broken: no panic, every
+// ID unique.
+func TestBrokenCode(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.23\n",
+		"m.go": `package m
+
+type T struct{}
+
+func (T) M() {}
+
+func (T) M() {} // declared twice
+
+func (x *Renamed) Do() {} // receiver type undefined
+`,
+		"gen.go": `package m
+
+//line gen.y:100
+func G() {}
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := map[model.SymbolID]model.Symbol{}
+	for _, d := range []string{dir, "../../testdata/broken"} {
+		res, err := load.Load(context.Background(), d, []string{"./..."})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range res.Packages {
+			for _, s := range Package(p, res.Module).Symbols {
+				if _, dup := rows[s.ID]; dup {
+					t.Errorf("%s: two rows with ID %s", p.Path, s.ID)
+				}
+				rows[s.ID] = s
+			}
+		}
+	}
+	if _, ok := rows["example.com/m#T.M"]; !ok {
+		t.Error("T.M is missing")
+	}
+	// A //line directive must not move the row's lines out of its own file.
+	if g := rows["example.com/m#G"]; g.File != "gen.go" || g.StartLine != 4 {
+		t.Errorf("G at %s:%d, want gen.go:4", g.File, g.StartLine)
+	}
+}

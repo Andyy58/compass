@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"go/ast"
+	"go/constant"
 	"go/token"
+	"go/types"
 	"strings"
 
 	"github.com/andyy58/compass/internal/load"
@@ -41,12 +43,33 @@ func (s srcFile) code(from, to token.Pos) string {
 // nodeCode returns a node's source, whitespace collapsed.
 func (s srcFile) nodeCode(n ast.Node) string { return s.code(n.Pos(), n.End()) }
 
-// lines returns the first and last line of the range from from to to.
+// lines returns the first and last line of the range from from to to, in this file: //line directives are
+// ignored, so the lines always belong to the row's File.
 func (s srcFile) lines(from, to token.Pos) (int, int) {
 	if s.tf == nil {
 		return 0, 0
 	}
-	return s.tf.Line(from), s.tf.Line(to)
+	return s.tf.PositionFor(from, false).Line, s.tf.PositionFor(to, false).Line
+}
+
+// byName qualifies types of other packages by package name, as the source writes them (*http.Client, not
+// *net/http.Client), and leaves pkg's own types bare.
+func byName(pkg *types.Package) types.Qualifier {
+	return func(other *types.Package) string {
+		if other == pkg {
+			return ""
+		}
+		return other.Name()
+	}
+}
+
+// constText writes a constant's value as code would: floats in decimal (0.1, not ExactString's 1/10),
+// everything else exactly.
+func constText(v constant.Value) string {
+	if k := v.Kind(); k == constant.Float || k == constant.Complex {
+		return v.String()
+	}
+	return v.ExactString()
 }
 
 // hash returns the first 16 hex characters of the SHA-256 of the source from from to to

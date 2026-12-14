@@ -201,69 +201,83 @@ example.com/kinds/types#node.val
   sig  val T
   hash 75cdb0ba4e4f0250
 
+example.com/kinds/values#Client
+  kind var
+  at   values/values.go:12-12
+  sig  var Client *http.Client
+  doc  Client's type is inferred from another package and printed with its package name.
+  hash 59d48624fd5b9c12
+
 example.com/kinds/values#Count
   kind var
-  at   values/values.go:24-24
+  at   values/values.go:33-33
   sig  var Count int
   doc  Count is documented on its own spec.
   hash 7885f1b7619fc23e
 
 example.com/kinds/values#Debug
   kind const
-  at   values/values.go:10-10
+  at   values/values.go:19-19
   sig  const Debug Level = 0
   doc  most detail
   hash c8e91ba2b7ea666c
 
 example.com/kinds/values#Greeting
   kind const
-  at   values/values.go:20-20
+  at   values/values.go:29-29
   sig  const Greeting string = "hello"
   doc  Greeting is typed explicitly.
   hash 7088f1bb0347b0ae
 
 example.com/kinds/values#Info
   kind const
-  at   values/values.go:11-11
+  at   values/values.go:20-20
   sig  const Info Level = 1
   hash 170322a32f3c35b2
 
 example.com/kinds/values#Level
   kind type
-  at   values/values.go:6-6
+  at   values/values.go:15-15
   sig  type Level int
   doc  Level is a severity, counted with iota.
   hash 9fb438c82fb726fe
 
 example.com/kinds/values#MaxRetries
   kind const
-  at   values/values.go:17-17
+  at   values/values.go:26-26
   sig  const MaxRetries untyped int = 3
   doc  MaxRetries bounds retries.
   hash 3bb8d01b72e5aab9
 
 example.com/kinds/values#Only
   kind var
-  at   values/values.go:31-31
+  at   values/values.go:40-40
   sig  var Only []string
   doc  Only has the group's comment because the group declares one name.
   hash 51fca1aa1cb60892
 
+example.com/kinds/values#Ratio
+  kind const
+  at   values/values.go:9-9
+  sig  const Ratio untyped float = 0.75
+  doc  Ratio is a float constant: its value prints as written, not as a fraction.
+  hash 929f5b3d5c175736
+
 example.com/kinds/values#Warn
   kind const
-  at   values/values.go:13-13
+  at   values/values.go:22-22
   sig  const Warn Level = 3
   hash 8448814dc5caff5c
 
 example.com/kinds/values#a
   kind var
-  at   values/values.go:25-25
+  at   values/values.go:34-34
   sig  var a int
   hash a23e0128c8410b64
 
 example.com/kinds/values#b
   kind var
-  at   values/values.go:25-25
+  at   values/values.go:34-34
   sig  var b string
   hash a23e0128c8410b64
 

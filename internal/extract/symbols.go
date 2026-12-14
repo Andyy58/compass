@@ -93,7 +93,7 @@ func (w *walker) funcDecl(d *ast.FuncDecl, s srcFile, id model.SymbolID, ok bool
 func methodParent(id model.SymbolID) model.SymbolID {
 	hash := strings.LastIndex(string(id), "#")
 	dot := strings.LastIndex(string(id), ".")
-	if dot < hash {
+	if hash < 0 || dot < hash { // hash < 0: the ID did not resolve, e.g. a method on an undefined type
 		return ""
 	}
 	return id[:dot]
@@ -203,7 +203,7 @@ func (w *walker) valueSpec(d *ast.GenDecl, vs *ast.ValueSpec, s srcFile) {
 	if vs.Comment != nil && vs.Comment.End() > end {
 		end = vs.Comment.End()
 	}
-	qual := types.RelativeTo(w.pkg.Pkg.Types)
+	qual := byName(w.pkg.Pkg.Types)
 	for _, name := range vs.Names {
 		obj := w.info.Defs[name]
 		id, ok := w.ids.objectID(obj) // false for _
@@ -220,7 +220,7 @@ func (w *walker) valueSpec(d *ast.GenDecl, vs *ast.ValueSpec, s srcFile) {
 		case *types.Const:
 			row.Kind = model.KindConst
 			row.Signature = "const " + name.Name + " " + types.TypeString(obj.Type(), qual) + " = " +
-				obj.Val().ExactString()
+				constText(obj.Val())
 		}
 		w.add(row, true, s)
 	}
