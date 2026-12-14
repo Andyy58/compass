@@ -1,0 +1,218 @@
+== meta
+module | example.com/kinds
+schema_version | 2
+== packages
+example.com/kinds/embed | embed | embed | ok | []
+example.com/kinds/impls | impls | impls | ok | []
+example.com/kinds/inits | inits | inits | ok | []
+example.com/kinds/types | types | types | ok | []
+example.com/kinds/uses | uses | uses | ok | []
+example.com/kinds/values | values | values | ok | []
+== files
+embed/embed.go | example.com/kinds/embed | c50c7a584356544c | 572
+impls/impls.go | example.com/kinds/impls | e3fe2a6ca13addf4 | 2329
+inits/a.go | example.com/kinds/inits | 1502fdd04a5b6115 | 242
+inits/b.go | example.com/kinds/inits | 2624555e209b1860 | 162
+types/types.go | example.com/kinds/types | 294c683021b9978d | 1086
+uses/uses.go | example.com/kinds/uses | 99df9a8bf1957bb1 | 2228
+values/values.go | example.com/kinds/values | 4079e282d4014734 | 986
+== symbols
+example.com/kinds/embed#Base | struct | Base |  | example.com/kinds/embed | embed/embed.go | 8 | 10 | type Base struct | Base is embedded in Wrapper. | 7f5b7e5ab7e1ee28
+example.com/kinds/embed#Base.ID | field | ID | example.com/kinds/embed#Base | example.com/kinds/embed | embed/embed.go | 9 | 9 | ID int |  | 138a22d2cdc36915
+example.com/kinds/embed#ReadCloser | interface | ReadCloser |  | example.com/kinds/embed | embed/embed.go | 25 | 29 | type ReadCloser interface | ReadCloser embeds Reader and adds Close. | c86a10b6fe9de69a
+example.com/kinds/embed#ReadCloser.Close | iface_method | Close | example.com/kinds/embed#ReadCloser | example.com/kinds/embed | embed/embed.go | 28 | 28 | Close() error | Close releases the reader. | 8e2bb2185dcf9d22
+example.com/kinds/embed#Reader | interface | Reader |  | example.com/kinds/embed | embed/embed.go | 20 | 22 | type Reader interface | Reader reads. | 9a26e393be0446f2
+example.com/kinds/embed#Reader.Read | iface_method | Read | example.com/kinds/embed#Reader | example.com/kinds/embed | embed/embed.go | 21 | 21 | Read(p []byte) (n int, err error) |  | ecf0f9f04a1c9ad0
+example.com/kinds/embed#Wrapper | struct | Wrapper |  | example.com/kinds/embed | embed/embed.go | 13 | 17 | type Wrapper struct | Wrapper embeds Base and a mutex. | 6550bd77f6f4e356
+example.com/kinds/embed#Wrapper.Base | field | Base | example.com/kinds/embed#Wrapper | example.com/kinds/embed | embed/embed.go | 14 | 14 | Base |  | 7b47361aad19bb48
+example.com/kinds/embed#Wrapper.Extra | field | Extra | example.com/kinds/embed#Wrapper | example.com/kinds/embed | embed/embed.go | 16 | 16 | Extra string |  | 5fa95b77d1bc417d
+example.com/kinds/embed#Wrapper.Mutex | field | Mutex | example.com/kinds/embed#Wrapper | example.com/kinds/embed | embed/embed.go | 15 | 15 | *sync.Mutex |  | 1dbe07132b614553
+example.com/kinds/impls#Any | interface | Any |  | example.com/kinds/impls | impls/impls.go | 22 | 22 | type Any interface | Any is empty: every type implements it, so it is skipped. | c268cfd3e91aa928
+example.com/kinds/impls#Base | struct | Base |  | example.com/kinds/impls | impls/impls.go | 52 | 52 | type Base struct | Base gives Promoted its Get. | b8437fbd7f0c735d
+example.com/kinds/impls#Base.Get | method | Get | example.com/kinds/impls#Base | example.com/kinds/impls | impls/impls.go | 54 | 54 | func (Base) Get(id string) (int, error) |  | 47e164ef947560ea
+example.com/kinds/impls#Buffered | struct | Buffered |  | example.com/kinds/impls | impls/impls.go | 68 | 68 | type Buffered struct | Buffered implements Writer through bytes.Buffer.Write, which is outside the module. | 4427c56c2d8e8f5a
+example.com/kinds/impls#Buffered.Buffer | field | Buffer | example.com/kinds/impls#Buffered | example.com/kinds/impls | impls/impls.go | 68 | 68 | *bytes.Buffer |  | c3101b2e56a11e26
+example.com/kinds/impls#ByPtr | struct | ByPtr |  | example.com/kinds/impls | impls/impls.go | 44 | 44 | type ByPtr struct | ByPtr implements Getter only through *ByPtr. | d62ea53e36f6ef1a
+example.com/kinds/impls#ByPtr.Get | method | Get | example.com/kinds/impls#ByPtr | example.com/kinds/impls | impls/impls.go | 46 | 46 | func (*ByPtr) Get(id string) (int, error) |  | 44a5fb20f3d6596a
+example.com/kinds/impls#ByVal | struct | ByVal |  | example.com/kinds/impls | impls/impls.go | 37 | 37 | type ByVal struct | ByVal implements Getter and ReadCloser with value receivers. | dbbfae3ea157f61a
+example.com/kinds/impls#ByVal.Close | method | Close | example.com/kinds/impls#ByVal | example.com/kinds/impls | impls/impls.go | 41 | 41 | func (ByVal) Close() |  | 93b22474dec0f0ae
+example.com/kinds/impls#ByVal.Get | method | Get | example.com/kinds/impls#ByVal | example.com/kinds/impls | impls/impls.go | 39 | 39 | func (ByVal) Get(id string) (int, error) |  | c3457a85b0093e54
+example.com/kinds/impls#ByVal.Read | method | Read | example.com/kinds/impls#ByVal | example.com/kinds/impls | impls/impls.go | 40 | 40 | func (ByVal) Read() string |  | 0a4598902b7637c2
+example.com/kinds/impls#EmbedsGetter | struct | EmbedsGetter |  | example.com/kinds/impls | impls/impls.go | 57 | 57 | type EmbedsGetter struct | EmbedsGetter implements Getter, but what runs depends on the Getter it holds: no dispatch row. | d93fce6b4e168d59
+example.com/kinds/impls#EmbedsGetter.Getter | field | Getter | example.com/kinds/impls#EmbedsGetter | example.com/kinds/impls | impls/impls.go | 57 | 57 | Getter |  | 75c1bd6a4d8a9865
+example.com/kinds/impls#Getter | interface | Getter |  | example.com/kinds/impls | impls/impls.go | 10 | 10 | type Getter interface | Getter is implemented by ByVal, ByPtr, Base, Promoted (through Base) and EmbedsGetter. | d835d6933bea6abb
+example.com/kinds/impls#Getter.Get | iface_method | Get | example.com/kinds/impls#Getter | example.com/kinds/impls | impls/impls.go | 10 | 10 | Get(id string) (int, error) |  | a2b1f84d9b3b26cd
+example.com/kinds/impls#Lener | interface | Lener |  | example.com/kinds/impls | impls/impls.go | 31 | 31 | type Lener interface | Lener is implemented by the generic List. | 9a8a3732b15fa1b7
+example.com/kinds/impls#Lener.Len | iface_method | Len | example.com/kinds/impls#Lener | example.com/kinds/impls | impls/impls.go | 31 | 31 | Len() int |  | e8b5ef9ea87e206c
+example.com/kinds/impls#List | struct | List |  | example.com/kinds/impls | impls/impls.go | 60 | 60 | type List[T any] struct | List is generic; *List implements Lener. | 0e6916a76a32ec69
+example.com/kinds/impls#List.Len | method | Len | example.com/kinds/impls#List | example.com/kinds/impls | impls/impls.go | 62 | 62 | func (l *List[T]) Len() int |  | 70e0640061e79cbe
+example.com/kinds/impls#List.items | field | items | example.com/kinds/impls#List | example.com/kinds/impls | impls/impls.go | 60 | 60 | items []T |  | 229ebff1fbfde2ec
+example.com/kinds/impls#Number | interface | Number |  | example.com/kinds/impls | impls/impls.go | 25 | 25 | type Number interface | Number is a constraint, not a method set: skipped. | d674fca00888dfb6
+example.com/kinds/impls#Promoted | struct | Promoted |  | example.com/kinds/impls | impls/impls.go | 49 | 49 | type Promoted struct | Promoted implements Getter through Base.Get. | d7334b8acc069084
+example.com/kinds/impls#Promoted.Base | field | Base | example.com/kinds/impls#Promoted | example.com/kinds/impls | impls/impls.go | 49 | 49 | Base |  | 7b47361aad19bb48
+example.com/kinds/impls#ReadCloser | interface | ReadCloser |  | example.com/kinds/impls | impls/impls.go | 16 | 19 | type ReadCloser interface | ReadCloser embeds Reader: Read's dispatch rows start from Reader.Read. | 736bd58002eae27b
+example.com/kinds/impls#ReadCloser.Close | iface_method | Close | example.com/kinds/impls#ReadCloser | example.com/kinds/impls | impls/impls.go | 18 | 18 | Close() |  | cdb9a56a4b9218ae
+example.com/kinds/impls#Reader | interface | Reader |  | example.com/kinds/impls | impls/impls.go | 13 | 13 | type Reader interface | Reader is embedded by ReadCloser. | 1899748801016512
+example.com/kinds/impls#Reader.Read | iface_method | Read | example.com/kinds/impls#Reader | example.com/kinds/impls | impls/impls.go | 13 | 13 | Read() string |  | d36ebb65d673c1b2
+example.com/kinds/impls#Same | type | Same |  | example.com/kinds/impls | impls/impls.go | 65 | 65 | type Same = ByVal | Same is an alias: it would repeat ByVal's rows, so it is skipped. | 7f7fdb6e63e65e18
+example.com/kinds/impls#Source | interface | Source |  | example.com/kinds/impls | impls/impls.go | 28 | 28 | type Source[T any] interface | Source is generic: it matches nothing until instantiated, so it is skipped. | bc26c83f54cebf5f
+example.com/kinds/impls#Source.Get | iface_method | Get | example.com/kinds/impls#Source | example.com/kinds/impls | impls/impls.go | 28 | 28 | Get(id string) (T, error) |  | be4c91d7deacb1b6
+example.com/kinds/impls#Writer | interface | Writer |  | example.com/kinds/impls | impls/impls.go | 34 | 34 | type Writer interface | Writer is implemented by Buffered through a method of bytes.Buffer. | 0f3719d3a9a00ea2
+example.com/kinds/impls#Writer.Write | iface_method | Write | example.com/kinds/impls#Writer | example.com/kinds/impls | impls/impls.go | 34 | 34 | Write(p []byte) (int, error) |  | 0663a13cf851efde
+example.com/kinds/inits#init@inits/a.go | func | init |  | example.com/kinds/inits | inits/a.go | 6 | 6 | func init() |  | 314a3023d93f1fb1
+example.com/kinds/inits#init@inits/a.go#2 | func | init |  | example.com/kinds/inits | inits/a.go | 9 | 9 | func init() | init runs second in this file. | c9ba4a812e22b650
+example.com/kinds/inits#init@inits/b.go | func | init |  | example.com/kinds/inits | inits/b.go | 4 | 4 | func init() |  | b3d1f0ba7085ebfc
+example.com/kinds/inits#init@inits/b.go#2 | func | init |  | example.com/kinds/inits | inits/b.go | 6 | 8 | func init() |  | e08f103ea54cd86c
+example.com/kinds/inits#order | var | order |  | example.com/kinds/inits | inits/a.go | 4 | 4 | var order []string |  | f51bb27394fdaf80
+example.com/kinds/types#Handler | type | Handler |  | example.com/kinds/types | types/types.go | 30 | 30 | type Handler func(name string, n int) error | Handler handles one event. | dedf3a497c54f2ad
+example.com/kinds/types#ID | type | ID |  | example.com/kinds/types | types/types.go | 24 | 24 | type ID string | ID names a record. | 873b0aaec0c974d4
+example.com/kinds/types#ID.String | method | String | example.com/kinds/types#ID | example.com/kinds/types | types/types.go | 27 | 27 | func (id ID) String() string | String returns the ID as written (a value receiver). | 65170d7e4c185124
+example.com/kinds/types#Ints | type | Ints |  | example.com/kinds/types | types/types.go | 33 | 33 | type Ints = List[int] | Ints is an alias. | fa21b225332173dc
+example.com/kinds/types#List | struct | List |  | example.com/kinds/types | types/types.go | 7 | 10 | type List[T any] struct | List is a generic linked list. | aa242c53055d9fbe
+example.com/kinds/types#List.Len | field | Len | example.com/kinds/types#List | example.com/kinds/types | types/types.go | 9 | 9 | Len int | number of elements | ef426d33fb3a8ec5
+example.com/kinds/types#List.Push | method | Push | example.com/kinds/types#List | example.com/kinds/types | types/types.go | 18 | 21 | func (l *List[T]) Push(v T) | Push adds v at the front. | 551dbe84bd2764d7
+example.com/kinds/types#List.head | field | head | example.com/kinds/types#List | example.com/kinds/types | types/types.go | 8 | 8 | head *node[T] |  | 02a2487e423a377e
+example.com/kinds/types#Point | type | Point |  | example.com/kinds/types | types/types.go | 36 | 36 | type Point = struct{ X, Y int } | Point is an alias to a struct literal: it has no field rows. | d586c7f6f8cb3511
+example.com/kinds/types#Record | struct | Record |  | example.com/kinds/types | types/types.go | 39 | 43 | type Record struct | Record has a tagged field and a multi-name field. | 535eceafdde80b7a
+example.com/kinds/types#Record.A | field | A | example.com/kinds/types#Record | example.com/kinds/types | types/types.go | 42 | 42 | A int |  | 5b0836e28e105f40
+example.com/kinds/types#Record.B | field | B | example.com/kinds/types#Record | example.com/kinds/types | types/types.go | 42 | 42 | B int |  | 5b0836e28e105f40
+example.com/kinds/types#Record.Name | field | Name | example.com/kinds/types#Record | example.com/kinds/types | types/types.go | 41 | 41 | Name string `json:"name"` | Name is the display name.\nshown in lists | e756b284bf99c688
+example.com/kinds/types#node | struct | node |  | example.com/kinds/types | types/types.go | 12 | 15 | type node[T any] struct |  | 5c6b106a3be88d86
+example.com/kinds/types#node.next | field | next | example.com/kinds/types#node | example.com/kinds/types | types/types.go | 14 | 14 | next *node[T] |  | ca9d8536d7a8d6b1
+example.com/kinds/types#node.val | field | val | example.com/kinds/types#node | example.com/kinds/types | types/types.go | 13 | 13 | val T |  | 75cdb0ba4e4f0250
+example.com/kinds/uses#Base | struct | Base |  | example.com/kinds/uses | uses/uses.go | 28 | 28 | type Base struct | Base is embedded by Wrapped. | 49c9cca888624fe5
+example.com/kinds/uses#Base.Key | field | Key | example.com/kinds/uses#Base | example.com/kinds/uses | uses/uses.go | 28 | 28 | Key ID |  | d54d56ee0a428823
+example.com/kinds/uses#Boxed | struct | Boxed |  | example.com/kinds/uses | uses/uses.go | 40 | 40 | type Boxed struct | Boxed is a struct in parentheses: its field still has a row and records its own use. | f0ed47f2aeeaab9c
+example.com/kinds/uses#Boxed.Inner | field | Inner | example.com/kinds/uses#Boxed | example.com/kinds/uses | uses/uses.go | 40 | 40 | Inner Name |  | 4fd8e932d69ee1cf
+example.com/kinds/uses#First | var | First |  | example.com/kinds/uses | uses/uses.go | 74 | 74 | var First ID |  | 22349d5319a5b1e4
+example.com/kinds/uses#Gen | func | Gen |  | example.com/kinds/uses | uses/uses.go | 49 | 49 | func Gen[T any](x T) T | Gen returns its argument. | fbe5736307860227
+example.com/kinds/uses#Guard | struct | Guard |  | example.com/kinds/uses | uses/uses.go | 37 | 37 | type Guard struct | Guard has a blank field: its type is used by Guard itself. | c22d3860876ce8f0
+example.com/kinds/uses#Handler | type | Handler |  | example.com/kinds/uses | uses/uses.go | 46 | 46 | type Handler func(Name) error | Handler is a func type naming another type. | 4dc95e8674292ab3
+example.com/kinds/uses#Hook | var | Hook |  | example.com/kinds/uses | uses/uses.go | 55 | 55 | var Hook func() | Hook is a func-typed var, called in Run. | 092fdc83459c6807
+example.com/kinds/uses#ID | type | ID |  | example.com/kinds/uses | uses/uses.go | 19 | 19 | type ID int | ID is a named integer, for conversions. | 3a15c5c1724d8588
+example.com/kinds/uses#Left | var | Left |  | example.com/kinds/uses | uses/uses.go | 75 | 75 | var Left Name |  | a7de1da8d3c2b2e1
+example.com/kinds/uses#Name | type | Name |  | example.com/kinds/uses | uses/uses.go | 22 | 22 | type Name string | Name is a string with a method. | 01142cf3fd834ac8
+example.com/kinds/uses#Name.String | method | String | example.com/kinds/uses#Name | example.com/kinds/uses | uses/uses.go | 25 | 25 | func (n Name) String() string | String returns the name. | bd89154978258802
+example.com/kinds/uses#Pair | struct | Pair |  | example.com/kinds/uses | uses/uses.go | 43 | 43 | type Pair struct | Pair has two fields set by a keyed literal. | f1795b59a96cee4d
+example.com/kinds/uses#Pair.Left | field | Left | example.com/kinds/uses#Pair | example.com/kinds/uses | uses/uses.go | 43 | 43 | Left Name |  | 614c703102346188
+example.com/kinds/uses#Pair.Right | field | Right | example.com/kinds/uses#Pair | example.com/kinds/uses | uses/uses.go | 43 | 43 | Right Name |  | 614c703102346188
+example.com/kinds/uses#Right | var | Right |  | example.com/kinds/uses | uses/uses.go | 75 | 75 | var Right Name |  | a7de1da8d3c2b2e1
+example.com/kinds/uses#Run | func | Run |  | example.com/kinds/uses | uses/uses.go | 58 | 70 | func Run(w Wrapped, s Stringer) string | Run uses one of everything. | 36f010a8a745c372
+example.com/kinds/uses#Second | var | Second |  | example.com/kinds/uses | uses/uses.go | 74 | 74 | var Second Pair |  | 22349d5319a5b1e4
+example.com/kinds/uses#Show | func | Show |  | example.com/kinds/uses | uses/uses.go | 52 | 52 | func Show[S Stringer](v S) string | Show calls String on a type parameter. | 2ac4047eb483b310
+example.com/kinds/uses#Shower | interface | Shower |  | example.com/kinds/uses | uses/uses.go | 13 | 16 | type Shower interface | Shower embeds Stringer and names Name in a method. | 3390401d148ab894
+example.com/kinds/uses#Shower.Show | iface_method | Show | example.com/kinds/uses#Shower | example.com/kinds/uses | uses/uses.go | 15 | 15 | Show(n Name) ID |  | 188c71ee7c2a0f9f
+example.com/kinds/uses#Stringer | interface | Stringer |  | example.com/kinds/uses | uses/uses.go | 10 | 10 | type Stringer interface | Stringer is embedded by Wrapped and constrains Show. | 11c447ff349096d4
+example.com/kinds/uses#Stringer.String | iface_method | String | example.com/kinds/uses#Stringer | example.com/kinds/uses | uses/uses.go | 10 | 10 | String() string |  | aa1ea399c291a3cd
+example.com/kinds/uses#Wrapped | struct | Wrapped |  | example.com/kinds/uses | uses/uses.go | 31 | 34 | type Wrapped struct | Wrapped embeds a struct and an interface. | 77184384e53f0b43
+example.com/kinds/uses#Wrapped.Base | field | Base | example.com/kinds/uses#Wrapped | example.com/kinds/uses | uses/uses.go | 32 | 32 | Base |  | 7b47361aad19bb48
+example.com/kinds/uses#Wrapped.Stringer | field | Stringer | example.com/kinds/uses#Wrapped | example.com/kinds/uses | uses/uses.go | 33 | 33 | Stringer |  | 58aeaba7797269ea
+example.com/kinds/uses#init@uses/uses.go | func | init |  | example.com/kinds/uses | uses/uses.go | 82 | 82 | func init() |  | 480b2f4bf6cb3a92
+example.com/kinds/uses#split | func | split |  | example.com/kinds/uses | uses/uses.go | 78 | 78 | func split() (Name, Name) |  | 8b36fda08208d970
+example.com/kinds/values#Client | var | Client |  | example.com/kinds/values | values/values.go | 12 | 12 | var Client *http.Client | Client's type is inferred from another package and printed with its package name. | 59d48624fd5b9c12
+example.com/kinds/values#Count | var | Count |  | example.com/kinds/values | values/values.go | 33 | 33 | var Count int | Count is documented on its own spec. | 7885f1b7619fc23e
+example.com/kinds/values#Debug | const | Debug |  | example.com/kinds/values | values/values.go | 19 | 19 | const Debug Level = 0 | most detail | c8e91ba2b7ea666c
+example.com/kinds/values#Greeting | const | Greeting |  | example.com/kinds/values | values/values.go | 29 | 29 | const Greeting string = "hello" | Greeting is typed explicitly. | 7088f1bb0347b0ae
+example.com/kinds/values#Info | const | Info |  | example.com/kinds/values | values/values.go | 20 | 20 | const Info Level = 1 |  | 170322a32f3c35b2
+example.com/kinds/values#Level | type | Level |  | example.com/kinds/values | values/values.go | 15 | 15 | type Level int | Level is a severity, counted with iota. | 9fb438c82fb726fe
+example.com/kinds/values#MaxRetries | const | MaxRetries |  | example.com/kinds/values | values/values.go | 26 | 26 | const MaxRetries untyped int = 3 | MaxRetries bounds retries. | 3bb8d01b72e5aab9
+example.com/kinds/values#Only | var | Only |  | example.com/kinds/values | values/values.go | 40 | 40 | var Only []string | Only has the group's comment because the group declares one name. | 51fca1aa1cb60892
+example.com/kinds/values#Ratio | const | Ratio |  | example.com/kinds/values | values/values.go | 9 | 9 | const Ratio untyped float = 0.75 | Ratio is a float constant: its value prints as written, not as a fraction. | 929f5b3d5c175736
+example.com/kinds/values#Warn | const | Warn |  | example.com/kinds/values | values/values.go | 22 | 22 | const Warn Level = 3 |  | 8448814dc5caff5c
+example.com/kinds/values#a | var | a |  | example.com/kinds/values | values/values.go | 34 | 34 | var a int |  | a23e0128c8410b64
+example.com/kinds/values#b | var | b |  | example.com/kinds/values | values/values.go | 34 | 34 | var b string |  | a23e0128c8410b64
+== uses
+example.com/kinds/embed#ReadCloser | example.com/kinds/embed#Reader | embed/embed.go | 26 | other | example.com/kinds/embed
+example.com/kinds/embed#Wrapper.Base | example.com/kinds/embed#Base | embed/embed.go | 14 | other | example.com/kinds/embed
+example.com/kinds/impls#EmbedsGetter.Getter | example.com/kinds/impls#Getter | impls/impls.go | 57 | other | example.com/kinds/impls
+example.com/kinds/impls#List.Len | example.com/kinds/impls#List.items | impls/impls.go | 62 | other | example.com/kinds/impls
+example.com/kinds/impls#Promoted.Base | example.com/kinds/impls#Base | impls/impls.go | 49 | other | example.com/kinds/impls
+example.com/kinds/impls#ReadCloser | example.com/kinds/impls#Reader | impls/impls.go | 17 | other | example.com/kinds/impls
+example.com/kinds/impls#Same | example.com/kinds/impls#ByVal | impls/impls.go | 65 | other | example.com/kinds/impls
+example.com/kinds/inits#init@inits/a.go | example.com/kinds/inits#order | inits/a.go | 6 | other | example.com/kinds/inits
+example.com/kinds/inits#init@inits/a.go | example.com/kinds/inits#order | inits/a.go | 6 | other | example.com/kinds/inits
+example.com/kinds/inits#init@inits/a.go#2 | example.com/kinds/inits#order | inits/a.go | 9 | other | example.com/kinds/inits
+example.com/kinds/inits#init@inits/a.go#2 | example.com/kinds/inits#order | inits/a.go | 9 | other | example.com/kinds/inits
+example.com/kinds/inits#init@inits/b.go | example.com/kinds/inits#order | inits/b.go | 4 | other | example.com/kinds/inits
+example.com/kinds/inits#init@inits/b.go | example.com/kinds/inits#order | inits/b.go | 4 | other | example.com/kinds/inits
+example.com/kinds/inits#init@inits/b.go#2 | example.com/kinds/inits#order | inits/b.go | 7 | other | example.com/kinds/inits
+example.com/kinds/inits#init@inits/b.go#2 | example.com/kinds/inits#order | inits/b.go | 7 | other | example.com/kinds/inits
+example.com/kinds/types#Ints | example.com/kinds/types#List | types/types.go | 33 | other | example.com/kinds/types
+example.com/kinds/types#List.Push | example.com/kinds/types#List.head | types/types.go | 19 | other | example.com/kinds/types
+example.com/kinds/types#List.Push | example.com/kinds/types#List.head | types/types.go | 19 | other | example.com/kinds/types
+example.com/kinds/types#List.Push | example.com/kinds/types#node | types/types.go | 19 | other | example.com/kinds/types
+example.com/kinds/types#List.Push | example.com/kinds/types#node.next | types/types.go | 19 | other | example.com/kinds/types
+example.com/kinds/types#List.Push | example.com/kinds/types#node.val | types/types.go | 19 | other | example.com/kinds/types
+example.com/kinds/types#List.Push | example.com/kinds/types#List.Len | types/types.go | 20 | other | example.com/kinds/types
+example.com/kinds/types#List.head | example.com/kinds/types#node | types/types.go | 8 | other | example.com/kinds/types
+example.com/kinds/types#node.next | example.com/kinds/types#node | types/types.go | 14 | other | example.com/kinds/types
+example.com/kinds/uses#Base.Key | example.com/kinds/uses#ID | uses/uses.go | 28 | other | example.com/kinds/uses
+example.com/kinds/uses#Boxed.Inner | example.com/kinds/uses#Name | uses/uses.go | 40 | other | example.com/kinds/uses
+example.com/kinds/uses#First | example.com/kinds/uses#Gen | uses/uses.go | 74 | call | example.com/kinds/uses
+example.com/kinds/uses#First | example.com/kinds/uses#ID | uses/uses.go | 74 | other | example.com/kinds/uses
+example.com/kinds/uses#Guard | example.com/kinds/uses#Base | uses/uses.go | 37 | other | example.com/kinds/uses
+example.com/kinds/uses#Handler | example.com/kinds/uses#Name | uses/uses.go | 46 | other | example.com/kinds/uses
+example.com/kinds/uses#Left | example.com/kinds/uses#split | uses/uses.go | 75 | call | example.com/kinds/uses
+example.com/kinds/uses#Pair.Left | example.com/kinds/uses#Name | uses/uses.go | 43 | other | example.com/kinds/uses
+example.com/kinds/uses#Pair.Right | example.com/kinds/uses#Name | uses/uses.go | 43 | other | example.com/kinds/uses
+example.com/kinds/uses#Right | example.com/kinds/uses#split | uses/uses.go | 75 | call | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Stringer | uses/uses.go | 58 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Wrapped | uses/uses.go | 58 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Hook | uses/uses.go | 59 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#ID | uses/uses.go | 60 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Name | uses/uses.go | 61 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Pair | uses/uses.go | 61 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Pair.Left | uses/uses.go | 61 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Pair.Right | uses/uses.go | 61 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Name.String | uses/uses.go | 62 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Pair.Left | uses/uses.go | 62 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Name.String | uses/uses.go | 63 | call | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Pair.Right | uses/uses.go | 63 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Stringer.String | uses/uses.go | 64 | iface_call | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Gen | uses/uses.go | 65 | call | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Name | uses/uses.go | 65 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Pair.Right | uses/uses.go | 65 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Gen | uses/uses.go | 66 | call | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Base.Key | uses/uses.go | 67 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Stringer.String | uses/uses.go | 68 | iface_call | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Pair.Left | uses/uses.go | 69 | other | example.com/kinds/uses
+example.com/kinds/uses#Run | example.com/kinds/uses#Show | uses/uses.go | 69 | call | example.com/kinds/uses
+example.com/kinds/uses#Second | example.com/kinds/uses#Pair | uses/uses.go | 74 | other | example.com/kinds/uses
+example.com/kinds/uses#Show | example.com/kinds/uses#Stringer | uses/uses.go | 52 | other | example.com/kinds/uses
+example.com/kinds/uses#Show | example.com/kinds/uses#Stringer.String | uses/uses.go | 52 | iface_call | example.com/kinds/uses
+example.com/kinds/uses#Shower | example.com/kinds/uses#Stringer | uses/uses.go | 14 | other | example.com/kinds/uses
+example.com/kinds/uses#Shower.Show | example.com/kinds/uses#ID | uses/uses.go | 15 | other | example.com/kinds/uses
+example.com/kinds/uses#Shower.Show | example.com/kinds/uses#Name | uses/uses.go | 15 | other | example.com/kinds/uses
+example.com/kinds/uses#Wrapped.Base | example.com/kinds/uses#Base | uses/uses.go | 32 | other | example.com/kinds/uses
+example.com/kinds/uses#Wrapped.Stringer | example.com/kinds/uses#Stringer | uses/uses.go | 33 | other | example.com/kinds/uses
+example.com/kinds/uses#init@uses/uses.go | example.com/kinds/uses#Hook | uses/uses.go | 82 | other | example.com/kinds/uses
+example.com/kinds/uses#init@uses/uses.go | example.com/kinds/uses#Name | uses/uses.go | 82 | other | example.com/kinds/uses
+example.com/kinds/uses#init@uses/uses.go | example.com/kinds/uses#Run | uses/uses.go | 82 | call | example.com/kinds/uses
+example.com/kinds/uses#init@uses/uses.go | example.com/kinds/uses#Wrapped | uses/uses.go | 82 | other | example.com/kinds/uses
+example.com/kinds/uses#split | example.com/kinds/uses#Name | uses/uses.go | 78 | other | example.com/kinds/uses
+example.com/kinds/uses#split | example.com/kinds/uses#Name | uses/uses.go | 78 | other | example.com/kinds/uses
+example.com/kinds/values#Debug | example.com/kinds/values#Level | values/values.go | 19 | other | example.com/kinds/values
+== implements
+dispatches_to | example.com/kinds/impls#Getter.Get | example.com/kinds/impls#Base.Get
+dispatches_to | example.com/kinds/impls#Getter.Get | example.com/kinds/impls#ByPtr.Get
+dispatches_to | example.com/kinds/impls#Getter.Get | example.com/kinds/impls#ByVal.Get
+dispatches_to | example.com/kinds/impls#Lener.Len | example.com/kinds/impls#List.Len
+dispatches_to | example.com/kinds/impls#ReadCloser.Close | example.com/kinds/impls#ByVal.Close
+dispatches_to | example.com/kinds/impls#Reader.Read | example.com/kinds/impls#ByVal.Read
+dispatches_to | example.com/kinds/uses#Stringer.String | example.com/kinds/types#ID.String
+dispatches_to | example.com/kinds/uses#Stringer.String | example.com/kinds/uses#Name.String
+implements | example.com/kinds/impls#Base | example.com/kinds/impls#Getter
+implements | example.com/kinds/impls#Buffered | example.com/kinds/embed#Reader
+implements | example.com/kinds/impls#Buffered | example.com/kinds/impls#Lener
+implements | example.com/kinds/impls#Buffered | example.com/kinds/impls#Writer
+implements | example.com/kinds/impls#Buffered | example.com/kinds/uses#Stringer
+implements | example.com/kinds/impls#ByPtr | example.com/kinds/impls#Getter
+implements | example.com/kinds/impls#ByVal | example.com/kinds/impls#Getter
+implements | example.com/kinds/impls#ByVal | example.com/kinds/impls#ReadCloser
+implements | example.com/kinds/impls#ByVal | example.com/kinds/impls#Reader
+implements | example.com/kinds/impls#EmbedsGetter | example.com/kinds/impls#Getter
+implements | example.com/kinds/impls#List | example.com/kinds/impls#Lener
+implements | example.com/kinds/impls#Promoted | example.com/kinds/impls#Getter
+implements | example.com/kinds/types#ID | example.com/kinds/uses#Stringer
+implements | example.com/kinds/uses#Name | example.com/kinds/uses#Stringer
+implements | example.com/kinds/uses#Wrapped | example.com/kinds/uses#Stringer

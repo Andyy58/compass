@@ -17,9 +17,9 @@ fmt:
 test:
 	go test -race ./...
 
-# Rewrites golden files after an intended output change. Review the diff before committing.
+# Rewrites every package's golden files after an intended output change. Review the diff before committing.
 golden:
-	go test ./internal/indexer/ -update
+	UPDATE_GOLDEN=1 go test ./internal/...
 
 setup:
 	git config core.hooksPath .githooks

@@ -70,7 +70,7 @@ Commands: `compass index` (1→3), `compass serve` (3→5), `compass eval` (scor
 ### Design rules (these keep M3 possible)
 
 1. **IDs are full-path strings** (`example.com/shop/auth#Parse`), never in-memory analyzer objects. Objects are new on every load; strings are stable.
-2. **Each package's facts come from that package alone and are labeled with it** (`owner_pkg`). Exception: implements/dispatch facts are global.
+2. **Each package's facts come from that package alone and are labeled with it** (`symbols.pkg`, `uses.owner_pkg`). Exception: implements/dispatch facts are global.
 3. **`explore` is built in stages**: find → combine → expand → format. M1's middle two are pass-throughs.
 4. **Edges may point at IDs that have no symbol row** (no foreign keys). Rows connect by matching ID strings.
 
@@ -98,6 +98,11 @@ Locals are excluded because nothing outside their function can refer to them; th
 <import path>#<Type>.<Field>         example.com/shop/auth#Token.Expires    (can't clash: Go forbids same-named field + method)
 ```
 
+`init` functions are the one exception to stable IDs: `<import path>#init@<file>`, then `#2`, `#3` for more in
+the same file, so an `init`'s ID may change on an unrelated edit to its file. That is safe because nothing can
+call or reference an `init`: no other package's rows hold its ID, and its own uses are rewritten with its
+package. M3 must not assume every ID is stable across edits.
+
 `shop` has **20 symbols**: 15 functions/methods/types/vars/interface methods + 5 fields (`Token.UserID`, `Token.Expires`, `MemStore.tokens`, `DBStore.rows`, `Server.Store`).
 
 **Symbol row** (plain values only):
@@ -105,7 +110,7 @@ Locals are excluded because nothing outside their function can refer to them; th
 | Field | Example |
 |---|---|
 | id | `example.com/shop/auth#Token.Valid` |
-| kind | func / method / struct / interface / iface_method / field / var / const |
+| kind | func / method / struct / interface / type / iface_method / field / var / const (`type`: other named types and aliases) |
 | name | `Valid` |
 | parent | `example.com/shop/auth#Token` (fields, methods, interface methods) |
 | pkg | `example.com/shop/auth` |
@@ -118,7 +123,8 @@ Source text is not stored; output reads it from the file by line range.
 
 ### Uses
 
-"Symbol A's body uses symbol B, here, in this way." Written once as `from → to`, indexed both ways so one row answers both "what does A use" and "who uses B".
+"Symbol A uses symbol B, here, in this way": in its body or initializer, or as a type named in its signature
+or declaration. Written once as `from → to`, indexed both ways so one row answers both "what does A use" and "who uses B".
 
 | from | to | file:line | how | owner_pkg |
 |---|---|---|---|---|
@@ -145,7 +151,7 @@ Only units worth reading on their own get a search document: functions, methods,
 | path_words | package path **minus module prefix** + file base name (`auth token`) | 1 |
 | signature | declaration line | 2 |
 | doc | comment directly above; for structs/interfaces also their fields'/methods' names + comments | 3 |
-| body_words | identifiers + string literals + comments inside the body, split, lowercased, noise dropped (`err`, `nil`, single letters, `true`/`false`); repeats kept for now | 1 |
+| body_words | identifiers + string literals + comments inside the body, split (on punctuation, then case changes, the same for all three), lowercased, noise dropped (`err`, `nil`, single letters, digit-only words, `true`/`false`); repeats kept for now | 1 |
 
 `body_words` for a var/const = its initializer (`errors.New("token not found")` → `errors new token not found`). Structs/interfaces have none. Body words are BM25-only (M2 vectors embed real source text). The FTS table can be contentless since it's never displayed.
 
@@ -161,7 +167,7 @@ for each package:
   Step 2  symbols                      → symbol rows
   Step 3  uses (+ body words)          → use rows, body words
 Step 4  implements (global)            → implements + dispatch rows
-Step 5  save                           → SQLite (temp file + rename)
+Step 5  save                           → SQLite (in place, WAL, one transaction)
 Step 6  structural queries             (read side)
 Step 7  explore
 Step 8  MCP server
@@ -178,7 +184,7 @@ Step 9  eval
 - **lookup tables** (`pkg.TypesInfo`), keyed by node:
   - `Defs`: name node where something is declared → the object declared
   - `Uses`: name node where something is used → the object it refers to (many nodes can point to one object)
-  - `Selections`: an `x.Name` node where `x` is a value → which field/method, and the receiver's type (tells us if it's an interface)
+  - `Selections`: an `x.Name` node where `x` is a value → which field/method, and the receiver's type (not used for `iface_call`: see Step 3)
 - an **object** = the analyzer's record of one declaration: kind (Func, Var, Const, TypeName, PkgName, Builtin, Nil), name, package, type, and for methods the receiver type. Vars include fields, params and locals.
 
 Config: `Tests: false` in M1. `load` takes an explicit package list (M3 reuses it). Broken packages are recorded with status `ok` / `type_errors` / `parse_error` / `load_failed` and their errors; everything that loaded is still indexed.
@@ -199,13 +205,15 @@ for each top-level declaration:
     var / const block     → one row per name declared
 ```
 
-Name, lines and doc are read off the declaration node; the ID and signature use the `Defs` lookup (package path, receiver type). Also record each type's method list (needed by Step 4).
+Name, lines and doc are read off the declaration node (fields, vars and consts also take their end-of-line comment as doc, and a const's signature shows its value: decisions.md, 2026-12-11); the ID and signature use the `Defs` lookup (package path, receiver type). Method sets are not stored: Step 4 computes them in memory from the loaded packages, and M3 stores them (decisions.md, 2026-12-11).
 
 **Check:** `shop` gives the 20 symbols above.
 
 ### Step 3: Uses (and body words)
 
 **Build:** for each symbol with a body (functions, methods, var/const initializers), walk the body and record what it uses.
+Also walk the types named in signatures, fields, interface methods and type declarations (receivers excluded),
+recording them as `other` (decisions.md, 2026-12-13).
 
 **How it works:**
 
@@ -218,8 +226,8 @@ for each name node in the body:
     if yes:
         build its ID from the object (package + [receiver type] + name)
         decide how:
-            node is the function part of a call → call
-              and Selections says the receiver is an interface → iface_call
+            node is the function part of a call and the object is a function or method → call
+              and the method is declared in an interface → iface_call
             otherwise → other
         append use row: (symbol being walked) → (ID), file:line, how, owner_pkg
     add the node's name (split) to body words
@@ -229,9 +237,11 @@ also add string literals and comments inside the body to body words
 Notes:
 - The lookup is a table read; the analyzer already did the work during Step 1.
 - Uses into other packages need nothing from those packages: the ID is built from the object.
-- Calls into the standard library / dependencies are dropped and counted.
+- Uses of the standard library / dependencies (calls, types, vars) are dropped and counted.
 - Anonymous functions are walked as part of their enclosing symbol.
 - Broken code: a name with no lookup entry is skipped (no row).
+- `iface_call` is read from the method object, not `Selections`: through an embedded interface field the
+  receiver is a struct but the call still dispatches.
 
 **Check:** `HandleLogin` produces exactly:
 
@@ -249,18 +259,23 @@ Notes:
 
 **Build:** a pass after all packages, connecting interface methods to the methods that can actually run.
 
-**How it works:** nothing in Go code states "T implements I", and the analyzer keeps no such table, so we ask for each pair:
+**How it works:** nothing in Go code states "T implements I", and the analyzer keeps no such table, so we ask for each likely pair:
 
 ```
-for each interface I (skip if it requires no methods):
-    for each named non-interface type T:
+index: each module type's methods (from *T's method set), keyed by method Id → the types that have it
+for each module interface I (skip if it requires no methods, is a constraint, or is generic):
+    for each module type T (not an alias) listed under every one of I's method Ids:
         if types.Implements(T, I) or types.Implements(*T, I):
             row: T implements I
             for each method M that I requires:
-                row: I.M dispatches_to T.M
+                row: M dispatches_to the method T runs for it (skip if that is itself abstract)
 ```
 
-`types.Implements` computes the answer on request (a method-list comparison, not a table read). Cost is types × interfaces; if needed, prefilter on matching method names. These rows are global (`owner_pkg = ''`).
+M is the method object as calls resolve to it (declared on the embedded interface, if it came from one); a
+promoted method's target is the embedded type's method. Rows are de-duplicated, and targets outside the module
+are dropped and counted (decisions.md, 2026-12-13).
+
+`types.Implements` computes the answer on request (a method-list comparison, not a table read). It needs full method sets: embedded interfaces, both `T` and `*T`, methods promoted from embedded types in other packages, and signatures resolved across packages. In M3 the plan is to store these method sets with comparable fingerprints (decisions.md, 2026-12-11), with `types.Implements` as the test oracle. The method-Id index keeps `types.Implements` to the types that have every method name an interface needs, as x/tools' CHA does. These rows are global: the `implements` table is always rewritten whole and has no `owner_pkg`.
 
 **Check:** 2 implements rows (`MemStore`, `DBStore` → `Store`) and 2 dispatch rows (`Store.Get` → `MemStore.Get`, `DBStore.Get`).
 
@@ -270,20 +285,20 @@ for each interface I (skip if it requires no methods):
 
 | Table | One row per |
 |---|---|
-| `meta` | setting (schema version, module, indexed time) |
-| `packages` | package (path, dir, status, errors) |
+| `meta` | setting (schema version, module, root, indexed time) |
+| `packages` | package (path, name, dir, status, errors) |
 | `files` | file (path, pkg, hash, size, mtime) |
 | `symbols` | symbol |
-| `uses` | use (indexes on `from` and `to`) |
-| `implements` | implements / dispatch fact |
-| `symbols_fts` | search document (FTS5) |
+| `uses` | use (indexes on `from_id` and `to_id`) |
+| `implements` | implements / dispatch fact (indexes on `from_id` and `to_id`) |
+| `symbols_fts` | search document (FTS5); added in Step 7 |
 
-**How it works:** create `index.db.tmp` → create tables + indexes → one transaction inserting everything → commit → rename to `index.db` (atomic: readers see old or new, never half). WAL mode on. Driver: `modernc.org/sqlite` (pure Go) unless FTS5 support says otherwise.
+**How it works:** open `index.db` in WAL mode → one transaction: drop the tables if it is an index (refuse a SQLite file that is not) → create them → insert everything → create the indexes → commit. Readers see the old index or the new one, never half; a failure rolls back. The file is never deleted or renamed, since readers may hold it open. Readers open it read-only and use one short read transaction per query. M3 updates only changed packages through the same code (`replacePackage`). See decisions.md, 2026-12-14. Driver: `modernc.org/sqlite` (pure Go). Edge columns are `from_id` / `to_id`.
 
 **Check:** query by hand with `sqlite3`:
 
 ```sql
-SELECT "from", line, how FROM uses WHERE "to" = 'example.com/shop/auth#Parse';
+SELECT from_id, line, how FROM uses WHERE to_id = 'example.com/shop/auth#Parse';
 -- example.com/shop/api#Server.HandleLogin | 16 | call
 ```
 
@@ -355,10 +370,12 @@ write per-task rows + averages + config hash
 
 ## M1 open decisions
 
-- Index test files in v1? (M1: `Tests: false`; schema has `is_test`.)
+- Index test files in v1? (M1: `Tests: false`; the schema has no `is_test` yet, so including tests means a schema
+  bump.)
 - "Find references" as a 7th tool or an option on `symbol`?
-- Store method sets (`method_sets` table) so Step 4 can rerun from the database (matters in M3).
-- Hub interfaces: skip empty interfaces (decided); whether stdlib interfaces like `fmt.Stringer` count.
+- Store method sets (`method_sets` table) so Step 4 can rerun from the database. Direction settled (decisions.md, 2026-12-11): storing them is where this ends up; Step 4 uses `types.Implements` on loaded packages in M1. The summaries-only reload was measured in step 4 and is barely faster than a full load and misses cross-package matches, so M3 stores method sets (gopls-style fingerprints and bit masks), tested against `types.Implements`.
+- Hub interfaces: skip empty interfaces (decided); stdlib interfaces like `fmt.Stringer` don't count in M1
+  (decided 2026-12-13: only module interfaces).
 - External callees: drop and count (M1) vs stub nodes later.
 - Token budgets and exact output format per tool.
 - Symbol ID edge cases: generics (`Origin()`), multiple `init` per package.
@@ -380,9 +397,14 @@ write per-task rows + averages + config hash
 
 - Detect changed files by hash; map to packages.
 - Invalidation: a package's symbols depend on its own files; its uses also depend on imported packages' exported API. **Early cutoff:** if a package's exported-API hash is unchanged (body-only edit), importers aren't redone.
-- Rerun Steps 2–3 for affected packages only; in one transaction delete `WHERE owner_pkg = X` and insert new rows; rerun Step 4 if method sets changed; re-embed only changed symbols.
+- Rerun Steps 2–3 for affected packages only; in one transaction delete the package's rows (`symbols.pkg = X`, `uses.owner_pkg = X`) and insert new ones; rerun Step 4 if method sets changed; re-embed only changed symbols.
+- Changed packages' rows are replaced in place by `store`'s `replacePackage`, built in step 5 (decisions.md, 2026-12-14).
 - Keep last good data for packages that stop compiling.
 - Bulk changes (checkout, go.mod edit) above a threshold → full rebuild.
+- *Idea, not decided:* the index follows the working tree, not git, so a branch switch is just many file changes.
+  Facts could be cached per package by a content key (its file hashes plus its dependencies' export data), so
+  switching back to a branch indexed before reuses them instead of re-extracting. Only if M3/M4 measurements show
+  branch switches are slow.
 - Differential test: random edit sequences, incremental index must equal full rebuild.
 - Keep one large repo as a smoke test from here on.
 

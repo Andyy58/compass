@@ -18,9 +18,9 @@ compass eval    indexer + query, scored on data (never on rendered text)
 |---|---|---|
 | `internal/model` | Plain data types shared by everything: `SymbolID`, `Symbol`, `Use`, `PackageFacts`, kinds | logic; any `go/*` analyzer type |
 | `internal/load` | Wraps `go/packages`: a folder and package list in, loaded packages with a status out | extraction, storage |
-| `internal/extract` | One loaded package in, its `PackageFacts` out. Pure: same input, same output | reading other packages' results; I/O |
+| `internal/extract` | One loaded package and the module's package set in, its `PackageFacts` out. Pure: same input, same output | reading other packages' results; I/O |
 | `internal/link` | The global pass: implements and dispatch rows across all packages | per-package facts |
-| `internal/store` | SQLite: schema, full write (temp file + rename), reads, `Dump` | analyzer types |
+| `internal/store` | SQLite: schema, writes in place (WAL, one transaction), reads, `Dump` | analyzer types |
 | `internal/indexer` | The order of the pipeline steps. The only package that knows it | query logic |
 | `internal/graph` | The `Snapshot`: symbols numbered densely, incoming/outgoing lists | package-level state |
 | `internal/query` | `symbol`, `callers`, `callees`, `implementations`, `explore`. Returns data | formatting text; package-level state |
@@ -40,7 +40,7 @@ rules about them are under [Other enforced rules](#other-enforced-rules).
 model       →
 load        → model
 extract     → model, load
-link        → model, load
+link        → model, load, extract
 store       → model
 indexer     → model, load, extract, link, store
 graph       → model, store
@@ -56,8 +56,9 @@ Why the shape matters:
 
 - `extract` sees only `model` and `load`, so it can run on one package with no database. M3 re-runs it on the
   packages that changed.
-- `indexer` is the only package that knows the step order. M3 replaces it (full rebuild → partial update) and
-  nothing else changes.
+- `indexer` is the only package that knows the step order. M3 replaces its full rebuild with a partial update;
+  the pipeline's order and wiring change nowhere else. M3's stored method sets (decisions.md, 2026-12-11) are new
+  work in `extract`, `link` and `store`, not a change of order.
 - `query` returns data and `render` turns data into text. `render` imports `query` only for the result types.
   `mcpserver` uses both; `eval` uses only `query`, so scores never depend on formatting.
 
@@ -67,11 +68,12 @@ These keep M3 (incremental) and M4 (live snapshot swap) possible. See [docs/desi
 
 1. **IDs are full-path strings** (`example.com/shop/auth#Token.Valid`). Analyzer objects never leave `extract`
    and `link`; `model` cannot import `go/types` (*enforced*).
-2. **Each package's facts come from that package alone** and carry its `owner_pkg`. `implements` and
-   `dispatches_to` rows are global (`owner_pkg = ''`).
+2. **Each package's facts come from that package alone** and carry it (`symbols.pkg`, `uses.owner_pkg`). `implements` and
+   `dispatches_to` rows are global: their table is always rewritten whole and has no `owner_pkg`.
 3. **Rows connect by ID string, with no foreign keys.** A use may point at an ID with no symbol row.
 4. **Output is deterministic.** Rows are sorted before writing, so indexing the same code twice gives the same
-   database, and `store.Dump` gives the same text. Golden tests and M3's differential test depend on it.
+   `store.Dump` text (it leaves out the root, the time indexed and file modification times). Golden tests and
+   M3's differential test depend on it.
 5. **Queries take a `Snapshot` argument** and never read package-level state (*enforced* for `graph` and `query`).
 
 ## Other enforced rules
@@ -91,24 +93,25 @@ These keep M3 (incremental) and M4 (live snapshot swap) possible. See [docs/desi
   overridable with `--index`. This keeps it out of `git status` and out of M4's file watcher (which would
   otherwise see our own writes), and eval worktrees each get their own without copying.
 - File paths in the index are relative to the repo root, with forward slashes.
-- `meta.schema_version` is one integer in `store`. A mismatch means the index is thrown away and rebuilt; there
-  are no migrations, because the index is a cache.
+- `meta.schema_version` is one integer in `store`. A mismatch means the tables are dropped and rebuilt, in place
+  and in one transaction; there are no migrations, because the index is a cache.
+- `index.db` is updated in place in WAL mode, one transaction per write, and never deleted or renamed: readers may
+  hold it open. `index.db-wal` and `index.db-shm` beside it are SQLite's.
 - Eval data: `~/Library/Caches/compass/eval/` (`repos/`, `worktrees/`, `runs/`). Task lists are checked in under
   the `eval` package's `tasks/` folder.
 
 ## Process model (M1)
 
-One `compass serve` per Claude Code session, read-only, plus the `reindex` tool. A reindex writes a uniquely
-named temp file and renames it over `index.db`; concurrent reindexes are safe (last rename wins, both complete).
-Before each query a server checks whether `index.db` was replaced and, if so, reopens it and rebuilds its
-Snapshot. One shared daemon per repo is M4.
+One `compass serve` per Claude Code session, read-only, plus the `reindex` tool. A reindex updates `index.db` in
+one transaction; concurrent reindexes queue on SQLite's write lock (each waits up to 5 s) and the last to commit
+wins. Before each query a server checks whether `index.db` changed and, if so, rebuilds its Snapshot. One shared daemon per repo is M4.
 
 ## Testing
 
 | Layer | What | Where |
 |---|---|---|
 | Unit | Small pure functions: identifier splitting, query building, diff → gold labels | next to the code |
-| Golden | Index `testdata/shop`, `store.Dump` it, compare with the checked-in `.golden` file; `-update` rewrites it | `internal/indexer` |
+| Golden | Render a package's output as text and compare with a checked-in `.golden` file under `testdata/` (from step 5: the whole index via `store.Dump`); `make golden` (`UPDATE_GOLDEN=1`) rewrites them, and the diff is reviewed | `indexer` for the whole-index goldens (`testdata/*.index.golden`); otherwise the package that produces the output |
 | Repo rules | Layers, stdout, doc.go, file size, docs links | `internal/repocheck` |
 | Real repos | Index real Go repos; nothing panics, statuses look sane; later, compare with scip-go's output | `internal/eval` |
 

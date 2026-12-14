@@ -35,7 +35,8 @@ SCIP symbol names are not used as IDs (they include a version component).
 ## 2026-12-09 — Interface calls resolved by CHA
 
 An interface call may reach the method of every type that implements the interface. Over-approximates, never
-misses, needs no `main` and works per package. RTA, VTA and pointer analysis need the whole program and break
+misses within what it covers (M1 leaves out generic interfaces and generic types that implement only once
+instantiated: docs/tech-debt.md), needs no `main` and works per package. RTA, VTA and pointer analysis need the whole program and break
 incremental indexing.
 
 ## 2026-12-09 — What is a symbol, and its ID
@@ -54,10 +55,10 @@ counted. Test files are not indexed in M1 (`Tests: false`).
 
 ## 2026-12-09 — Storage: one SQLite file, outside the repo
 
-SQLite is the source of truth, the full-text search engine (FTS5, BM25) and the unit of atomic replacement. Driver
-`modernc.org/sqlite` (pure Go, no cgo), pending a check that its FTS5 works. A full rebuild writes a uniquely
-named temp file and renames it into place. WAL mode. The file lives in `~/Library/Caches/compass/`, not in the
-repo. A schema-version mismatch means rebuild; there are no migrations.
+SQLite is the source of truth and the full-text search engine (FTS5, BM25). Driver `modernc.org/sqlite` (pure Go,
+no cgo), pending a check that its FTS5 works. Writes update `index.db` in place, in WAL mode, one transaction each
+(see Save, M1 step 5, 2026-12-14). The file lives in `~/Library/Caches/compass/`, not in the repo. A
+schema-version mismatch means rebuild; there are no migrations.
 
 ## 2026-12-09 — Repo layout and import rules
 
@@ -66,8 +67,9 @@ imports `query` (for the types), never the reverse, so the eval scores data and 
 
 ## 2026-12-09 — Deterministic output
 
-All rows are sorted before writing, so the same code gives the same database and the same `store.Dump` text. This
-makes golden tests possible now and turns M3's "incremental == full rebuild" test into a text comparison.
+All rows are sorted before writing, so the same code gives the same `store.Dump` text (which leaves out the root,
+the time indexed and file modification times; the database file itself differs in those). This makes golden
+tests possible now and turns M3's "incremental == full rebuild" test into a text comparison.
 
 ## 2026-12-09 — The harness
 
@@ -118,3 +120,143 @@ plan and the harness rules, and the owner reviews it before the next starts.
   other errors show with `-v`. Statuses drive the index summary,
   warnings on results from incomplete packages and flags on eval tasks; in M3, keep-last-good
   (`ok`/`type_errors` replace facts; `parse_error`/`load_failed` keep the last good ones and mark them stale).
+
+## 2026-12-11 — Symbol rows (M1 step 2)
+
+- Signatures are the declaration as written, minus its body; types show only their header, since fields have
+  rows of their own. They are for an agent to read, so plain beats fully qualified. A const's signature also
+  shows its value, worked out by go/types (`const Warn Level = 3`); added 2026-12-12.
+- Doc is the comment directly above; fields, vars and consts also take their end-of-line comment (vars and
+  consts added 2026-12-12, so `Debug Level = iota // most detail` keeps its note).
+- Hash: SHA-256 of the declaration's source including its doc comment, first 16 hex characters.
+- `init` functions: `<pkg>#init@<file>`, then `#2`, `#3` in the same file. Unique, deterministic and readable,
+  not stable; safe because nothing references an `init` (design.md § Symbols). Hashing the body was rejected.
+- Named types that are neither struct nor interface (including aliases) get kind `type`.
+- Method lists for the implements pass are left to step 4.
+- Extraction runs in parallel (`errgroup`, one goroutine per CPU); `extract` is pure, and `-race` checks it.
+
+  To keep it pure, `load` keeps the bytes each file was parsed from (`Package.Sources`) for signatures and hashes.
+- Types from other packages print with their package name, as written (`var Client *http.Client`); float
+  constants print in decimal (`= 0.75`). Lines ignore `//line` directives, so they always match `File`.
+  (2026-12-13, from review.)
+## 2026-12-11 — Direction for the implements pass (M1 step 4, M3)
+
+Storing method sets is where this ends up; step 4's measurements decide when to switch, not whether.
+
+- **What implements needs:** each interface's full method set (embedded interfaces included); each type's full
+  method set for both `T` and `*T`, including methods promoted from embedded types, which may live in other
+  packages; signatures fully resolved so they compare across packages (`auth`'s `(*Token, error)` equals `db`'s
+  `(*auth.Token, error)`). No bodies.
+- **What can flip a pair:** an interface's methods change; a type's methods change; an embedded type's methods
+  change while the type's own package is untouched; types or interfaces are added or deleted.
+- **Options.** A: `types.Implements` on the loaded packages (M1). B: store full method sets with comparable
+  signature fingerprints, computed with go/types at extract time; staleness through embedding relies on M3's
+  exported-API-hash cutoff re-extracting importers. C: on each M3 update, load every package's type summaries in
+  one `packages.Load` call and use `types.Implements`. Types from separate `Load` calls cannot be mixed, so
+  keeping old packages in memory and reloading only the changed ones is ruled out.
+- **Evidence:** gopls moved from C-like to B-like, with a method-set index whose signatures are reduced to
+  comparable fingerprints; generics are over-matched, then confirmed by the type checker. We can't import it,
+  but we can follow its design.
+- **Step 4's plan:** use A (or C) in M1; measure C's summaries-only load on a large repo; test B against
+  `types.Implements` as the oracle.
+- **Shape of B** (2026-12-13): follow gopls's global implementations index
+  (`golang.org/x/tools/gopls/internal/cache/methodsets`). Each method gets a fingerprint, a string of its name
+  and full type such that equal fingerprints mean identical method types. Each fingerprint is hashed to one bit
+  of a `uint64`, and a method set's mask is the OR of its bits. "Could T implement I" is then a subset check
+  (`I_mask & T_mask == I_mask`) followed by an exact fingerprint comparison. Its design notes (go.dev/cl/452060)
+  say one 64-bit mask is already effective. `types.Implements` stays the test oracle.
+- **Measured in step 4** (2026-12-13, x/tools v0.52.0, 216 packages, warm): option A's pass takes 2.6 ms
+  (50 interfaces, 796 types; the method-Id index cuts 39,800 pairs to 341 candidates). Option C's load of type
+  summaries only (`NeedName|NeedTypes`) takes 240–270 ms against 285 ms for the full load, since `go list
+  -export` dominates both, and gives 688 rows instead of 1,020: each package's export data brings its own copies
+  of the types it imports, so matches across packages are missed. C is neither cheap nor complete as written;
+  M3 should go to B.
+
+## 2026-12-13 — Uses and body words (M1 step 3)
+
+- Uses come from bodies and initializers, and also from the types named in signatures, fields, interface methods
+  and type declarations (`func Parse(...) (*Token, error)` uses `Token`); receivers are excluded. This extends
+  design.md's "walk the body", so "who uses `Token`" finds functions that only take or return one. They are
+  `other`: a separate `type_ref` kind changes no M1 answer, since callers and callees read only `call` and
+  `iface_call`. Revisit if step 9's eval shows agents need it.
+- `iface_call` is decided from the called method object (declared in an interface, or a type parameter's
+  constraint), not from `Selections[sel].Recv()`: through an embedded interface field (`s.Get` on
+  `struct{ auth.Store }`) the receiver is the struct, but the call dispatches through the interface.
+- In `var a, b = f(), g()` value *i* belongs to name *i*; a single multi-value call belongs to every name it has
+  a value for; uses under a blank var or const name `_` are dropped, since there is no symbol to own them. A
+  blank struct field (`_ noCopy`) has no row either, so its type's uses belong to the struct.
+- One row per occurrence, duplicates allowed: M2 uses the counts as edge weights.
+- Uses of symbols outside the module are dropped and counted per package; the index summary shows the count. "In
+  the module" means a package of the module (`load.Result.InModule`, which lists all of them even after loading
+  only some), not the module path as a prefix: a nested module with its own go.mod is a dependency.
+- Body words are a field on `Symbol`, written to the search table, not the symbols table; step 5 deferred that
+  table to step 7, so until then they stay in memory.
+- One splitter for identifiers, string literals and comments: on anything not a letter or digit, then on case
+  changes (`"JSONDecoder failed"` → `json decoder failed`). The plan first split literals and comments on
+  punctuation only; one rule is simpler and finds camel-case names quoted in messages and comments.
+- Goldens become one per fixture (`*.facts.golden`), each symbol's block listing its uses and body words.
+  Replaced in step 5 by goldens of the whole index (`*.index.golden`).
+
+## 2026-12-13 — Implements and dispatch (M1 step 4)
+
+- `link` imports `extract` and uses its exported ID builder, so dispatch targets get exactly the IDs `extract`
+  gave the methods (promotion, `Origin`, duplicate declarations). Rejected: a separate ID package, which would be
+  one more package allowed to hold analyzer objects.
+- Only module interfaces and module types. Skipped: empty interfaces, constraint interfaces (not method sets),
+  generic interfaces (they match nothing until instantiated; tech debt), aliases (they repeat their target).
+  Generic types are kept. Interfaces from outside the module are left out: calls to them are dropped in step 3,
+  so their dispatch rows would join nothing.
+- A dispatch row starts from the interface method object's ID (the interface that declares the method, as
+  calls resolve in step 3) and ends at the method that runs, promoted or not. A method whose target is itself an
+  interface method (it comes from an interface the struct embeds) gets no dispatch row; the struct's own methods
+  still do. Targets outside the module are dropped and
+  counted. Rows are de-duplicated.
+- No flag for "only `*T` implements". One row type, `model.Implements{Rel, From, To}`, for both kinds.
+- Candidates come from a method-name index built from the start, as in x/tools' CHA
+  (`go/callgraph/internal/chautil`): each type's `*T` method set keyed by `types.Func.Id()` (unexported names
+  carry their package, so they never collide), then `types.Implements` confirms.
+- `link` has its own goldens (`*.links.golden`): goldens belong to the producing package, and `extract`'s tests
+  cannot import `link`. Replaced in step 5 by the index goldens in `indexer`.
+
+## 2026-12-14 — Save (M1 step 5)
+
+- **In-place updates with WAL** (owner, 2026-12-14; replaces this step's first plan, a temp file renamed over
+  `index.db` with the rollback journal). `store` updates `index.db` itself, in WAL mode, in one transaction:
+  readers see the old index or the new one, never a mix, and a failure rolls back. A full write drops the
+  tables and recreates them, inserts, and builds the indexes last, so a schema version mismatch needs nothing
+  more; a file with tables but no `meta.schema_version` is refused, not emptied (`--index` may name any file). M3
+  replaces only the changed packages' rows (`replacePackage`: symbols by `pkg`, uses by `owner_pkg`, their search
+  rows from step 7) and rewrites the global `implements` rows. The file is never deleted or renamed: renaming or unlinking a database that readers hold open is
+  undefined, because journal and WAL files are found by name (sqlite.org/howtocorrupt.html § 2.5). Readers open
+  read-only (no `immutable=1`, since the file changes) and use one short read transaction per query, so
+  checkpoints are not held back; an occasional VACUUM or full rebuild reclaims space.
+  - *Why:* the write cost follows the change, not the repo (a full write of x/tools is ~200 ms and 25 MB and
+    grows with the repo, which works against M4's live freshness); the schema already supports it (`owner_pkg`,
+    `pkg`, now indexed); one file keeps queries and FTS5's BM25 statistics whole. Done in M1, not M3, so step
+    6's readers are built against the final storage. Cost: a full write is ~55 ms slower than by rename on
+    x/tools (WAL writes each page twice; two more indexes).
+  - *Rejected:* rename-replace of the whole file (every write costs the whole repo, and WAL is unsafe with it);
+    one SQLite file per package, as clangd's per-file shards and Zoekt's shards do: queries would span many files
+    but ATTACH allows 10 by default and 125 at most (x/tools has 216 packages), and each file's FTS5 table keeps
+    its own BM25 statistics, so scores would not compare across files (Lucene merges them across segments).
+- Edge columns are `from_id` / `to_id`, not `from` / `to`, which are SQL keywords.
+- The search table and search documents come in step 7, with the schema version bumped then. Until then body
+  words are extracted but not stored.
+- `implements` has no `owner_pkg` column: the table is always rewritten whole, so being in it marks a row global.
+- File facts (hash, size, modification time) are recorded by `load`, which already reads each file.
+- Goldens are of `store.Dump`, per fixture, in `indexer` (`*.index.golden`), replacing extract's and link's
+  goldens; their targeted tests stay.
+- The index lives at `~/Library/Caches/compass/<first 16 hex of SHA-256 of the absolute root>/index.db`;
+  `--index` overrides it.
+- One symbol row per ID. Code that does not compile can declare one ID twice (a field and a method of one name,
+  common while a field becomes a getter; an interface method written twice); `extract` keeps the first in file
+  order and drops the second with its uses, rather than failing the whole index on the primary key.
+- A file's modification time is recorded only when it is older than the start of the load; otherwise it is 0
+  (unknown). go/packages reads the bytes before compass can stat the file, so a save in between would pair a new
+  time with old bytes, and M3 would take the file as unchanged. A file go/packages did not parse is stat'ed and
+  then read, under the same rule. Size is the length of the bytes hashed.
+- In code that does not compile, a use of the dropped declaration of a duplicated ID points at the kept row
+  (a call to the method `F.Get` reaches the field `F.Get`): the ID is all a use records, and other packages'
+  uses cannot tell the two apart. Accepted for code mid-edit; the next clean index corrects it.
+- `store` opens every database through a `file:` URI: the driver cuts a plain file name at its first `?`, and
+  drops SQLite's URI parameters from it.

@@ -2,13 +2,20 @@ package load
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
@@ -30,6 +37,15 @@ type Result struct {
 	Module   string    // module path from go.mod, e.g. "example.com/shop"
 	Root     string    // absolute, cleaned module root
 	Packages []Package // packages of this module only, sorted by Path
+
+	members map[string]bool // import paths of every package of the module, loaded or not
+}
+
+// InModule returns a test for whether an import path is a package of the module, whichever patterns were
+// loaded. Use it, not the module path as a prefix: a nested module (its own go.mod,
+// go.opentelemetry.io/otel/trace inside otel) shares the prefix but is a dependency.
+func (r Result) InModule() func(pkgPath string) bool {
+	return func(pkgPath string) bool { return r.members[pkgPath] }
 }
 
 // Package is one loaded package of the module, with paths relative to Result.Root.
@@ -37,11 +53,38 @@ type Package struct {
 	Path   string   // import path, e.g. "example.com/shop/auth"
 	Name   string   // package name, e.g. "auth"
 	Dir    string   // directory relative to Root, forward slashes; "." for the root package
-	Files  []string // GoFiles relative to Root, forward slashes, sorted
+	Files  []File   // GoFiles, sorted by Path
 	Status Status   // how complete its facts are
 	Errors []string // "<file:line:col>: <msg>", paths relative to Root, sorted and de-duplicated
 
+	// Sources holds the bytes each syntax tree was parsed from, index for index with Pkg.Syntax, so extract
+	// can read declarations' text without I/O.
+	Sources []Source
+
 	Pkg *packages.Package // the analyzer's output for later steps; never stored, never leaves extract/link
+}
+
+// File is one Go file of a package as it was read: what M3 compares to find the files that changed.
+type File struct {
+	Path    string    // relative to Root, forward slashes
+	Hash    string    // first 16 hex characters of the SHA-256 of its bytes; "" if they could not be read
+	Size    int64     // bytes hashed; 0 if the file could not be read
+	ModTime time.Time // zero if unknown: not stat'ed, or modified while the load ran
+}
+
+// FilePaths returns the paths of p's files, in order.
+func (p Package) FilePaths() []string {
+	out := make([]string, len(p.Files))
+	for i, f := range p.Files {
+		out[i] = f.Path
+	}
+	return out
+}
+
+// Source is the exact text one syntax file was parsed from.
+type Source struct {
+	File string // relative to Root, forward slashes (absolute if outside Root, e.g. cgo output)
+	Text []byte // nil if the bytes were not captured
 }
 
 const loadMode = packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
@@ -58,19 +101,42 @@ func Load(ctx context.Context, dir string, patterns []string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	cfg := &packages.Config{Mode: loadMode, Context: ctx, Dir: root, Tests: false}
+	srcs := &sources{start: time.Now(), byFile: map[string][]byte{}, modTime: map[string]time.Time{}}
+	cfg := &packages.Config{Mode: loadMode, Context: ctx, Dir: root, Tests: false, ParseFile: srcs.parse}
 	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
 		return Result{}, fmt.Errorf("load %s: %w", root, err)
 	}
-	res := Result{Module: module, Root: root}
+	res := Result{Module: module, Root: root, members: map[string]bool{}}
 	for _, p := range pkgs {
 		if inModule(p, module) {
-			res.Packages = append(res.Packages, convert(p, root, module))
+			res.Packages = append(res.Packages, convert(p, root, module, srcs))
+			res.members[p.PkgPath] = true
 		}
 	}
 	slices.SortFunc(res.Packages, func(a, b Package) int { return strings.Compare(a.Path, b.Path) })
+	if !slices.Equal(patterns, []string{"./..."}) {
+		if err := addMembers(ctx, root, module, res.members); err != nil {
+			return Result{}, err
+		}
+	}
 	return res, nil
+}
+
+// addMembers adds the import path of every package of the module to members, for a load of only some of
+// them. It asks for names and modules only, so nothing is parsed or type-checked.
+func addMembers(ctx context.Context, root, module string, members map[string]bool) error {
+	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedModule, Context: ctx, Dir: root}
+	pkgs, err := packages.Load(cfg, "./...")
+	if err != nil {
+		return fmt.Errorf("list %s: %w", root, err)
+	}
+	for _, p := range pkgs {
+		if inModule(p, module) {
+			members[p.PkgPath] = true
+		}
+	}
+	return nil
 }
 
 // readModulePath returns the module path declared in root's go.mod.
@@ -99,21 +165,92 @@ func inModule(p *packages.Package, module string) bool {
 }
 
 // convert builds a Package from the analyzer's package, with paths made relative to root.
-func convert(p *packages.Package, root, module string) Package {
-	files := make([]string, 0, len(p.GoFiles))
+func convert(p *packages.Package, root, module string, srcs *sources) Package {
+	files := make([]File, 0, len(p.GoFiles))
 	for _, f := range p.GoFiles {
-		files = append(files, relPath(root, f))
+		files = append(files, srcs.file(f, root))
 	}
-	slices.Sort(files)
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 	return Package{
-		Path:   p.PkgPath,
-		Name:   p.Name,
-		Dir:    packageDir(p, root, module),
-		Files:  files,
-		Status: statusOf(p),
-		Errors: renderErrors(withoutCompilerEcho(p), root),
-		Pkg:    p,
+		Path:    p.PkgPath,
+		Name:    p.Name,
+		Dir:     packageDir(p, root, module),
+		Files:   files,
+		Status:  statusOf(p),
+		Errors:  renderErrors(withoutCompilerEcho(p), root),
+		Sources: srcs.forSyntax(p, root),
+		Pkg:     p,
 	}
+}
+
+// sources records the bytes go/packages parses, keyed by the file name it passes (absolute).
+type sources struct {
+	mu      sync.Mutex
+	start   time.Time // when the load began
+	byFile  map[string][]byte
+	modTime map[string]time.Time // zero when unknown: see parse
+}
+
+// parse is a packages.Config.ParseFile that keeps src. It parses exactly as go/packages does by default
+// (golang.org/x/tools/go/packages, newLoader). go/packages calls it from several goroutines at once.
+func (s *sources) parse(fset *token.FileSet, filename string, src []byte) (*ast.File, error) {
+	// go/packages read src before this call, so a save in between would pair a new time with old bytes, and M3
+	// would then see the file as unchanged. A time before the load began proves src is that version; a later
+	// one is recorded as unknown (zero), which M3 treats as changed.
+	var mtime time.Time
+	if info, err := os.Stat(filename); err == nil && info.ModTime().Before(s.start) {
+		mtime = info.ModTime()
+	}
+	s.mu.Lock()
+	s.byFile[filename], s.modTime[filename] = src, mtime
+	s.mu.Unlock()
+	const mode = parser.AllErrors | parser.ParseComments
+	return parser.ParseFile(fset, filename, src, mode)
+}
+
+// file returns the facts of the Go file at the absolute path name: the hash and size of the bytes go/packages
+// parsed, and the modification time parse recorded. A file that was not parsed (a package that failed to load)
+// is stat'ed, then read, under the same rule: its time is kept only if it is before the load began. A save
+// between the stat and the read leaves an old time with new bytes, which can only look changed.
+func (s *sources) file(name, root string) File {
+	f := File{Path: relPath(root, name)}
+	s.mu.Lock()
+	text, ok := s.byFile[name]
+	f.ModTime = s.modTime[name]
+	s.mu.Unlock()
+	if !ok {
+		info, err := os.Stat(name)
+		if err != nil {
+			return f
+		}
+		if text, err = os.ReadFile(name); err != nil {
+			return f
+		}
+		if info.ModTime().Before(s.start) {
+			f.ModTime = info.ModTime()
+		}
+	}
+	sum := sha256.Sum256(text)
+	f.Hash, f.Size = hex.EncodeToString(sum[:])[:16], int64(len(text))
+	return f
+}
+
+// forSyntax returns p's sources aligned with p.Syntax, named by the file each tree records.
+func (s *sources) forSyntax(p *packages.Package, root string) []Source {
+	if len(p.Syntax) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Source, len(p.Syntax))
+	for i, f := range p.Syntax {
+		tf := p.Fset.File(f.Pos())
+		if tf == nil {
+			continue
+		}
+		out[i] = Source{File: relPath(root, tf.Name()), Text: s.byFile[tf.Name()]}
+	}
+	return out
 }
 
 // packageDir returns p's directory relative to root, taken from its files, or from its import path when it
