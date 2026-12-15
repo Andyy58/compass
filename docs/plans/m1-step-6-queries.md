@@ -1,0 +1,224 @@
+# M1 step 6 — Structural queries
+
+**Status: approved 2026-12-14.**
+
+## Goal
+
+Answer the four structural questions from the terminal, reading the index that step 5 writes:
+
+```
+compass symbol MemStore.Get
+compass callers MemStore.Get          → api#Server.HandleLogin  api/handler.go:23  via auth#Store.Get
+compass callees Server.HandleLogin
+compass implementations Store
+```
+
+The step's check (docs/design.md § Step 6): `compass callers MemStore.Get` → `api#Server.HandleLogin`
+(handler.go:23, via interface `Store.Get`). The same query functions back the MCP tools in step 8.
+
+## What gets built
+
+| Where | What |
+|---|---|
+| `internal/store` | `OpenReader(path)`: one read transaction; refuses an index whose `schema_version` is not `SchemaVersion` ("run compass index"). It streams rows to callbacks in a fixed order (below) and never returns a whole table |
+| `internal/graph` | `Load(path) (*Snapshot, error)`: builds the Snapshot from the reader's streams; CSR edge arrays, interned file paths, lookups by ID and by name |
+| `internal/query` | `Resolve`, `Symbol`, `Callers`, `Callees`, `Implementations`: plain functions taking the Snapshot, returning result structs |
+| `internal/render` | One text form per result type, for the terminal now and MCP in step 8 |
+| `cmd/compass` | `compass symbol\|callers\|callees\|implementations [-repo dir] [-index path] [-depth n] [-calls-only] [-values] <name>` |
+
+### Reading: streamed, never whole
+
+`store` gives `graph` the rows one at a time, in the order the build needs, so the full row list and the
+Snapshot never exist together:
+
+1. `Meta`, then `Files` (sorted by path): the file table; every edge refers to a file by its index there.
+2. `Symbols` (sorted by ID): node *i* is the *i*-th symbol. Only what queries walk on is kept (below); signature
+   and doc stay in SQLite and `Symbol` reads them for its one row.
+3. `Uses` sorted by `from_id`, `to_id`, `file`, `line` (the `uses_from` index): edges arrive grouped by source
+   node, so the outgoing array and its offsets fill in one pass. A `to_id` with no symbol row gets a node
+   numbered after the symbols, in scan order (deterministic). Incoming edges are then built from the outgoing
+   array by counting sort: one scan of SQLite, no temporary list.
+4. `Implements` sorted by `rel`, `from_id`, `to_id`: the same CSR build, both directions, for implements and for
+   dispatch.
+
+Callbacks (`func(model.Use) error`), not iterators: an error stops the scan and comes back from the read, with no
+second value to check on every row. When step 7 stores body words, the Snapshot does not load them; `explore`
+reads them from SQLite.
+
+### The Snapshot
+
+```
+Snapshot
+  Module, Root, IndexPath
+  files    []string            interned paths; edges and nodes hold an int32 index
+  nodes    []Node              0..n-1 have a symbol row (sorted by ID); rowless IDs after them
+  byID     map[string]int32
+  byQual   map[string][]int32  tier 4 key: the ID after '#'   (substrings of the IDs, no copies)
+  byLast   map[string][]int32  tier 5 key: the last name
+  out, in  CSR                 offsets []int32 (n+1), edges []Edge
+  implOut, implIn, dispOut, dispIn   CSR of int32 node numbers
+
+Node  { ID string; Kind uint8; HasRow bool; Parent, Pkg, File int32; Start, End int32 }
+Edge  { Other int32; File int32; Line int32; How uint8 }     16 bytes with padding
+```
+
+Edges kept: every `call` and `iface_call` use, and the `other` uses whose target is a func or method (value
+references, see below). Other `other` uses (field reads, type mentions) are not loaded: no query in this step
+reads them, and they are most of the rows.
+
+Built once, read-only after (graph's doc.go), so M4 can swap a new one in while queries run on the old. IDs
+become `int32` only inside the Snapshot; every result carries full `SymbolID`s.
+
+### Names
+
+A name the user types resolves in tiers, tried most specific first (1 → 5). The first tier with any match
+decides: one match is the answer, several return the candidates (sorted by ID). It never falls through to a
+vaguer tier to find a unique match.
+
+| Tier | Matches | Example → ID |
+|---|---|---|
+| 1 | the full ID | `example.com/shop/auth#Store.Get` |
+| 2 | ID without the module prefix | `auth#Store.Get` |
+| 3 | `<package name>.<rest>` | `auth.Store.Get`, `db.DBStore.Get` |
+| 4 | the part after `#` | `MemStore.Get`, `Server.HandleLogin` |
+| 5 | the last name alone | `Get` → three candidates (`Store.Get`, `MemStore.Get`, `DBStore.Get`) |
+
+Exact and case-sensitive (Go names are). Only nodes with a symbol row are named.
+
+### The queries
+
+| Query | Returns |
+|---|---|
+| `Symbol(X)` | X's row (signature and doc read from SQLite), its members (`parent = X`) and its source lines read from `Root/File` |
+| `Callers(X, depth)` | incoming `call` uses of X; if X is an interface method, its incoming `iface_call` uses; if X is a concrete method an interface method dispatches to, that method's incoming `iface_call` uses, marked *via* it; and value references to X, marked *as value* (left out with `-calls-only`) |
+| `Callees(X, depth)` | outgoing `call` uses; each outgoing `iface_call` gives the interface method and, from dispatch rows, the methods it may run; with `-values`, also the funcs and methods X references as values |
+| `Implementations(X)` | interface → the types implementing it; type → the interfaces it implements; interface method → the methods it dispatches to; concrete method → the interface methods that dispatch to it |
+
+- **Value reference:** an `other` use whose target is a func or method, such as `mux.HandleFunc("/login",
+  s.HandleLogin)`: `HandleLogin` runs, but not from a call in this code. Callers show them by default, since a
+  caller list without them misses real entry points; callees leave them out by default, since most are
+  arguments, not code X runs. Field reads and type mentions are in neither.
+- One result per (symbol, via, as-value) triple, carrying every line of its uses (a function calling `Get`
+  twice is one caller with two lines).
+- **Depth:** default 1, no maximum. The walk is breadth-first: every depth-1 result, then depth 2, and so on, to
+  the depth asked. An interface call and its dispatch count as one level. A visited set stops cycles; each
+  result at depth > 1 carries its path from X.
+- **Cap:** 50 results per query, the closest first (breadth-first order makes them so); the rest up to the depth
+  asked are counted (`… 12 more`). Counting walks the reachable part of the graph at most once.
+- Sorted: depth, then ID, then line.
+- Callers and callees of something that is not a function or method (a type, var, field) return an error that
+  says what it is and suggests `symbol` / `implementations`. Finding all references is not this step (design.md
+  § M1 open decisions).
+
+### Output (render)
+
+IDs are shown without the module prefix. One line per result:
+
+```
+$ compass callers MemStore.Get
+callers of auth#MemStore.Get (method, auth/store.go:13)
+  api#Server.HandleLogin  api/handler.go:23  via auth#Store.Get
+
+$ compass callees Server.HandleLogin
+callees of api#Server.HandleLogin (method, api/handler.go:15)
+  auth#Parse              api/handler.go:16
+  auth#Token.Valid        api/handler.go:20
+  auth#Store.Get          api/handler.go:23  interface call → auth#MemStore.Get, db#DBStore.Get
+
+$ compass callers -depth 2 MemStore.Get
+callers of auth#MemStore.Get (method, auth/store.go:13)
+  api#Server.HandleLogin  api/handler.go:23  via auth#Store.Get
+    cmd/server#main       cmd/server/main.go:12
+
+$ compass callers Name.String          (kinds fixture)
+callers of uses#Name.String (method, uses/uses.go:…)
+  uses#Run                uses/uses.go:62  (as value)
+```
+
+(Exact text settles when built; the golden files show it. Token budgets are step 7/8.)
+
+## Cost at scale
+
+Design for repositories much larger than x/tools (decisions.md, 2026-12-14). x/tools today: 9,428 symbols,
+57,579 uses. At 10–50× that is ~95k–470k symbols and ~0.6–2.9M uses. Estimates, to be replaced by measurements
+in commit 3:
+
+| Part | Per item | 10× | 50× |
+|---|---|---|---|
+| Edges, out + in | 2 × 16 B per kept use (all uses counted, an upper bound) | ~18 MB | ~92 MB |
+| Nodes | ~100 B (ID text ~60 B + 40 B of fields) | ~10 MB | ~47 MB |
+| `byID`, `byQual`, `byLast` | ~40 B per entry each, keys share the ID text | ~11 MB | ~56 MB |
+| Implements, dispatch, offsets | small | ~2 MB | ~10 MB |
+| **Snapshot** | | **~40 MB** | **~200 MB** |
+
+- Not loading signature, doc and body words keeps nodes about a fifth of a full `model.Symbol` (~500 B with its
+  strings); at 50× that is ~190 MB saved.
+- If edges dominate in practice, `How` can move into the top bits of `Line` (12 B per edge, ~25% less); only on
+  measurement.
+- **Build time:** one scan of each table. Reading rows through the pure-Go driver is the cost; at an assumed
+  ~1M rows/s, ~0.6 s at 10× and ~3 s at 50×, the rest (numbering, counting sort) a few hundred ms. This is paid
+  at startup only: M3 and M4 update the Snapshot per package, not by reloading it. The measured rate on x/tools
+  replaces the assumption.
+- **Query time:** callers and callees at depth 1 read one CSR range, microseconds. A deep walk visits each node
+  once, so its worst case is the reachable graph: ~3M edges, tens of ms.
+
+## Decisions
+
+1. **Streamed read, no whole `model.Index`.** `store` streams rows to callbacks and `graph` builds as they come,
+   so peak memory is the Snapshot, not the Snapshot plus every row. Rejected: `store.Read` returning a
+   `model.Index` (simplest; holds every row and every string at once, ~2× the Snapshot at build time).
+2. **Every ID gets a node, row or not.** Uses may point at a symbol in a package that failed to load (rule 3).
+   Those IDs get a node with `HasRow = false`, so edges stay intact and output shows them by ID.
+3. **CSR from the start**: one flat edge array per direction with offsets, file paths interned (`int32`), edges
+   16 bytes. Rejected: `[][]Edge` with a `string` file (a slice header per node and a string header per edge,
+   ~2× the memory at scale).
+4. **Name tiers** as above: most specific first, the first tier with a match decides, exact and case-sensitive.
+   Rejected: fuzzy matching (more forgiving, more wrong answers; `explore` is the forgiving path).
+5. **Callers include value references by default**, marked *as value*, `-calls-only` leaves them out; callees
+   include them only with `-values`. Field reads and type mentions stay out of both; general references remain
+   the open M1 decision.
+6. **`render` gets its first code here**, plain text with module-relative IDs. The MCP tools in step 8 reuse it.
+7. **No freshness check yet.** The CLI reads the index as it is. A missing index or another schema version is an
+   error that says to run `compass index`. The `[stale]` mark is step 7; reloading on change is step 8.
+8. **`Symbol` reads source from disk** by line range from `Root`, since source is not stored (design.md § The
+   data). A file that is gone or shorter than the range gives the row with no source and a note, not an error.
+9. **Depth has no maximum**; the cap of 50 results bounds the output, breadth-first order keeps the closest.
+
+## Tests
+
+| Test | Checks |
+|---|---|
+| `store`: reader | streams match `Dump` after `Write`, in the stated order; another schema version is refused; a callback error stops the scan and is returned |
+| `graph`: build on shop | 20 nodes with rows; `HandleLogin`'s out-edges are its calls and value references; in-edges mirror out-edges; `MemStore.Get`'s dispatch-in is `Store.Get`; file indexes resolve to the right paths |
+| `graph`: rowless IDs | a use to an ID with no row still gives an edge and a node with `HasRow = false` |
+| `graph`: kept edges | field reads and type mentions are not loaded; a value reference to a method is |
+| `query`: names | each tier on shop and kinds; `Get` gives candidates; a tier-4 tie is not resolved by tier 5 |
+| `query`: the check | `Callers(MemStore.Get)` = `Server.HandleLogin`, line 23, via `Store.Get` |
+| `query`: value references | on kinds, `Callers(Name.String)` has `Run` as value; not with calls-only; callees of `Run` show it only with values |
+| `query`: callees, implementations, symbol | on shop, each against the expected rows; `Symbol` source equals the file's lines; a missing file gives a note |
+| `query`: depth, cycles, cap | a cycle at a large depth ends; results come breadth-first and carry paths; the cap keeps the closest and counts the rest |
+| `query`: not a function | callers of a type is an error naming `symbol` / `implementations` |
+| `render`: goldens | the four outputs on shop, and value references on kinds (`testdata/*.queries.golden`) |
+
+Tests in `query` and `render` index the fixture into a temp file with `indexer` (test files are outside the
+import table).
+
+## Commit structure
+
+| # | Contents | Logic size | Check on its own | Why the cut is here |
+|---|---|---|---|---|
+| 0 | This plan; design.md § Step 6 updated per the decisions; decisions.md entries; the scale rule in AGENTS.md | docs only | `make check` | Settles shapes before code |
+| 1 | `store` reader; `graph.Load`, the Snapshot and its CSR build; their tests | ~200 | store and graph tests | Data in memory, reviewed apart from query semantics |
+| 2 | `query`: names, `Symbol`, `Callers`, `Callees`, `Implementations`, value references, depth, cap; tests incl. the check | ~200 | query tests | All the meaning in one diff, tested on data, before any text |
+| 3 | `render` for the four results; the four `compass` subcommands; render goldens; x/tools timing and memory (read + build + query) replacing the estimates above; close-out | ~150 | the step check from the terminal | Output and wiring last, as in steps 2–5 |
+
+## Not in this step
+
+- `explore` and `[stale]` (step 7); MCP, reloading the Snapshot on change, token budgets (step 8).
+- General references (field reads, type mentions) as a query; stub nodes for symbols outside the module.
+
+## Log
+
+- 2026-12-14: plan drafted.
+- 2026-12-14: approved with changes (owner, relayed): streamed read, CSR with interned files, value references
+  in callers, no depth maximum, cost section at 10–50× x/tools.

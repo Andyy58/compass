@@ -306,18 +306,18 @@ SELECT from_id, line, how FROM uses WHERE to_id = 'example.com/shop/auth#Parse';
 
 **Build:** `compass symbol`, `compass callers`, `compass callees`, `compass implementations` as plain Go functions over a `Snapshot`.
 
-**How it works:** at startup, load uses + implements into memory as two lists per symbol (outgoing, incoming), with symbols numbered densely for fast lookup. Tools take the Snapshot as an argument and never read globals (M4 swaps it).
+**How it works:** at startup, `graph` streams the stored rows into a Snapshot, never holding every row at once: symbols numbered densely (sorted by ID; an ID with no row still gets a node), and for each one its outgoing and incoming uses as flat CSR arrays (one edge array per direction plus offsets; file paths interned as integers), plus implements and dispatch in both directions. Signatures, docs and body words stay in SQLite. Tools take the Snapshot as an argument and never read globals (M4 swaps it).
 
 | Tool | Lookup |
 |---|---|
 | `symbol(X)` | X's row + source from file |
-| `callees(X)` | outgoing call / iface_call uses; iface_call also follows dispatch rows |
-| `callers(X)` | incoming call uses; plus, if an interface method dispatches to X, that method's incoming iface_call uses |
+| `callees(X)` | outgoing call / iface_call uses; iface_call also follows dispatch rows; value references only on request |
+| `callers(X)` | incoming call uses; plus, if an interface method dispatches to X, that method's incoming iface_call uses; plus value references to X (a func or method passed as a value), marked, unless calls only are asked |
 | `implementations(X)` | implements rows on either side |
 
-Names: resolve short names (`MemStore.Get`) to full IDs; if several match, return the candidates.
+Names: resolve in tiers, most specific first: full ID, ID without the module, `pkgname.Rest`, the part after `#` (`MemStore.Get`), the last name (`Get`). The first tier with any match decides; several matches there return the candidates. Exact and case-sensitive.
 
-Depth: default 1, max ~3. An interface call + dispatch counts as **one** level. Track visited symbols (cycles). Cap results with "… N more". For depth > 1, show the path.
+Depth: default 1, no maximum; the walk is breadth-first and stops at the result cap (50, with "… N more"), so the closest results are kept. An interface call + dispatch counts as **one** level. Track visited symbols (cycles). For depth > 1, show the path. Callers or callees of something that is not a function or method is an error pointing to `symbol` / `implementations`.
 
 **Check:** `compass callers MemStore.Get` → `api#Server.HandleLogin` (handler.go:23, via interface `Store.Get`).
 

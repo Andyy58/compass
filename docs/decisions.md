@@ -76,7 +76,8 @@ tests possible now and turns M3's "incremental == full rebuild" test into a text
 Modelled on OpenAI's "harness engineering" write-up, cut down for a repo where the owner decides and reviews every
 step: a short `AGENTS.md` map, `ARCHITECTURE.md`, decisions, plans, references and tech debt in `docs/`,
 per-package `doc.go` contracts, and rules enforced by code with messages that say how to fix them. Left out:
-quality grades, background doc-gardening agents, agent-to-agent review and auto-merge.
+quality grades, background doc-gardening agents and auto-merge. Agent review runs once before each pull request
+(see 2026-12-13 below).
 
 There is no `CLAUDE.md`: Claude Code reads `AGENTS.md` directly when none exists (v2.1.277 or later). There are no
 nested per-package agent files either; notes for working in a package go in its `doc.go`, which AGENTS.md tells
@@ -134,11 +135,11 @@ plan and the harness rules, and the owner reviews it before the next starts.
 - Named types that are neither struct nor interface (including aliases) get kind `type`.
 - Method lists for the implements pass are left to step 4.
 - Extraction runs in parallel (`errgroup`, one goroutine per CPU); `extract` is pure, and `-race` checks it.
-
   To keep it pure, `load` keeps the bytes each file was parsed from (`Package.Sources`) for signatures and hashes.
 - Types from other packages print with their package name, as written (`var Client *http.Client`); float
   constants print in decimal (`= 0.75`). Lines ignore `//line` directives, so they always match `File`.
   (2026-12-13, from review.)
+
 ## 2026-12-11 — Direction for the implements pass (M1 step 4, M3)
 
 Storing method sets is where this ends up; step 4's measurements decide when to switch, not whether.
@@ -171,6 +172,22 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   -export` dominates both, and gives 688 rows instead of 1,020: each package's export data brings its own copies
   of the types it imports, so matches across packages are missed. C is neither cheap nor complete as written;
   M3 should go to B.
+
+## 2026-12-13 — Specialist reviewers before each pull request
+
+Three read-only reviewers in `.claude/agents/` run once per pull request, not per commit, after `make check`
+passes: `review-correctness` (bugs, spec mismatches, nondeterminism, broken design rules), `review-scope`
+(over-engineering, work outside the plan, unneeded abstraction, dependencies without a decision) and
+`review-harness` (docs, contracts and decisions still matching the code; agent legibility). Each starts as a
+fresh subagent with only the base commit, the plan and one line on the change's purpose, so it judges the change
+rather than the conversation that produced it. They never re-check what `make check` covers.
+
+Reviews are kept light: each reads only the docs it needs, reports at most 5–6 findings, and "no findings" is a
+valid answer. Findings are rated blocker / should / nit. A bug that only an extremely unlikely input triggers is
+a nit, reported for awareness and not fixed, unless it points to a larger underlying problem or its fix is tiny
+and helps beyond that case. The lead agent checks every finding against the code, fixes what it agrees with and
+gives the owner one list. Correctness runs on Opus, the other two on Sonnet. Findings that keep coming back are
+offered to the owner as `internal/repocheck` rules.
 
 ## 2026-12-13 — Uses and body words (M1 step 3)
 
@@ -260,3 +277,37 @@ Storing method sets is where this ends up; step 4's measurements decide when to 
   uses cannot tell the two apart. Accepted for code mid-edit; the next clean index corrects it.
 - `store` opens every database through a `file:` URI: the driver cuts a plain file name at its first `?`, and
   drops SQLite's URI parameters from it.
+
+## 2026-12-14 — Design for repositories much larger than x/tools
+
+The owner: "never assume small codebases for this project." x/tools (~9k symbols, ~58k uses) is the largest
+repo measured so far, not the target. Every plan states its design's memory and time cost at 10–50× x/tools'
+size, and the step that builds it measures what it can on x/tools to replace the estimates. Added to AGENTS.md's
+working agreements.
+
+## 2026-12-14 — Structural queries (M1 step 6)
+
+- `store` streams rows to callbacks, in a fixed order, and `graph` builds the Snapshot as they arrive. The whole
+  row list and the Snapshot never exist together; signatures, docs and (from step 7) body words stay in SQLite
+  and are read for the one symbol that needs them.
+  - *Rejected:* `store.Read` returning a whole `model.Index` (every row and string in memory at build time, ~2×
+    the Snapshot).
+- Edges are CSR from the start: one flat array per direction with offsets, about 16 bytes an edge (`other`,
+  `file`, `line` as int32, `how` as a byte), file paths interned. Implements and dispatch are CSR too. Only the
+  edges queries read are loaded: calls, interface calls, and value references to funcs and methods.
+  - *Rejected:* `[][]Edge` with a string file per edge (~2× the memory at scale; would be rewritten later).
+- Every ID that appears in a use gets a node, with or without a symbol row (`HasRow`), so edges into packages
+  that failed to load are kept.
+- Names resolve in five exact, case-sensitive tiers, most specific first: full ID, ID without the module,
+  `pkgname.Rest`, the part after `#`, the last name. The first tier with any match decides: one match is the
+  answer, several return the candidates. It never falls through to a vaguer tier to find a unique match.
+- `callers` includes value references (an `other` use whose target is a func or method, such as
+  `mux.HandleFunc("/login", s.HandleLogin)`) by default, marked "as value"; `-calls-only` leaves them out.
+  `callees` includes them only with `-values`. Field reads and type mentions are in neither; general references
+  remain an open M1 decision.
+- Callers or callees of something that is not a func or method is an error suggesting `symbol` /
+  `implementations`.
+- Depth has no maximum: the walk is breadth-first and stops at the 50-result cap ("… N more"); default depth 1;
+  a visited set stops cycles; paths are shown at depth > 1.
+- `render` gets its first code in this step. No freshness check until step 7. `symbol` reads source from disk;
+  a missing or shorter file gives the row and a note.
