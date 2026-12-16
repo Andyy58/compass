@@ -317,7 +317,7 @@ SELECT from_id, line, how FROM uses WHERE to_id = 'example.com/shop/auth#Parse';
 
 Names: resolve in tiers, most specific first: full ID, ID without the module, `pkgname.Rest`, the part after `#` (`MemStore.Get`), the last name (`Get`). The first tier with any match decides; several matches there return the candidates. Exact and case-sensitive.
 
-Depth: default 1, no maximum; the walk is breadth-first and stops at the result cap (50, with "… N more"), so the closest results are kept. An interface call + dispatch counts as **one** level. Track visited symbols (cycles). For depth > 1, show the path. Callers or callees of something that is not a function or method is an error pointing to `symbol` / `implementations`.
+Depth: default 1, no maximum; the walk is breadth-first and stops after the level that reaches the result cap (50, with "… N more", or "… N+ more" when a deeper level is known to hold more), so the closest results are kept. An interface call + dispatch counts as **one** level. Track visited symbols (cycles). For depth > 1, show the path. Callers or callees of something that is not a function or method is an error pointing to `symbol` / `implementations`.
 
 **Check:** `compass callers MemStore.Get` → `api#Server.HandleLogin` (handler.go:23, via interface `Store.Get`).
 

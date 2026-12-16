@@ -106,8 +106,10 @@ Exact and case-sensitive (Go names are). Only nodes with a symbol row are named.
 - **Depth:** default 1, no maximum. The walk is breadth-first: every depth-1 result, then depth 2, and so on, to
   the depth asked. An interface call and its dispatch count as one level. A visited set stops cycles; each
   result at depth > 1 carries its path from X.
-- **Cap:** 50 results per query, the closest first (breadth-first order makes them so); the rest up to the depth
-  asked are counted (`… 12 more`). Counting walks the reachable part of the graph at most once.
+- **Cap:** 50 results per query, the closest first (breadth-first order makes them so). The walk finishes the
+  level that reaches the cap and stops; what that level cut is counted (`… 12 more`), exact when no level
+  remains. Otherwise the next level is probed up to its first new hit, which makes the count a lower bound
+  (`… 13+ more`). Amended 2026-12-15 (owner): counting every level walked the whole reachable graph.
 - Sorted: depth, then ID, then line.
 - Callers and callees of something that is not a function or method (a type, var, field) return an error that
   says what it is and suggests `symbol` / `implementations`. Finding all references is not this step (design.md
@@ -231,3 +233,7 @@ import table).
 - 2026-12-15: Codex review of commit 1 (correctness, scope, harness); fixes applied: rowless parents get
   nodes, a missing index says to run compass index, Node.Name dropped, simpler CSR grouping, docs match the
   build (temporary arrays, kept-edge nodes, per-use edges).
+- 2026-12-15: commit 2 built (query: Resolve, Callers, Callees, Implementations, Symbol; store.ReadSymbol);
+  waiting for review.
+- 2026-12-15: owner (relayed): the walk stops after the level that reaches the cap, with Calls.MoreAtLeast for
+  "N+ more"; the dropped second routes of a hit go to tech-debt.md as a step 9 eval check.

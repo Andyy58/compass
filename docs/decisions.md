@@ -309,7 +309,13 @@ working agreements.
   remain an open M1 decision.
 - Callers or callees of something that is not a func or method is an error suggesting `symbol` /
   `implementations`.
-- Depth has no maximum: the walk is breadth-first and stops at the 50-result cap ("… N more"); default depth 1;
-  a visited set stops cycles; paths are shown at depth > 1.
+- Depth has no maximum: the walk is breadth-first and stops at the 50-result cap; default depth 1; a visited set
+  stops cycles; paths are shown at depth > 1.
+- (Amended 2026-12-15.) The walk finishes the level that reaches the cap (it must be whole to sort by ID) and
+  stops there, rather than walking every level to count what was cut: at 50× x/tools a deep walk from a hub
+  would visit most of the graph to print one number. "… N more" counts what that level cut and is exact when no
+  level remains (depth reached or an empty frontier). Otherwise the next level is probed up to its first new
+  hit; finding one adds it to N and prints "… N+ more". A "+" appears only when more hits are known to exist.
+  A level with no new hit ends the walk, since the walk only goes on from new hits.
 - `render` gets its first code in this step. No freshness check until step 7. `symbol` reads source from disk;
   a missing or shorter file gives the row and a note.

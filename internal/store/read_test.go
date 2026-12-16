@@ -144,3 +144,22 @@ func TestReaderRefuses(t *testing.T) {
 		t.Errorf("missing file: err %v; want one saying to run compass index", err)
 	}
 }
+
+// TestReadSymbol checks that one symbol comes back whole, doc and signature included, and a missing one is
+// reported as not found.
+func TestReadSymbol(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index.db")
+	if err := Write(path, sample()); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := ReadSymbol(path, "example.com/m/a#I")
+	if err != nil || !ok {
+		t.Fatalf("ReadSymbol: %v, found %v", err, ok)
+	}
+	if want := sample().Facts[0].Symbols[0]; got != want {
+		t.Errorf("ReadSymbol = %+v; want %+v", got, want)
+	}
+	if _, ok, err := ReadSymbol(path, "example.com/m/a#Nope"); ok || err != nil {
+		t.Errorf("missing symbol: found %v, err %v; want not found and no error", ok, err)
+	}
+}

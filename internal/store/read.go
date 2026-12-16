@@ -156,3 +156,24 @@ func (r *Reader) each(table, query string, scan func(*sql.Rows) error) error {
 	}
 	return nil
 }
+
+// ReadSymbol returns the full row of the symbol id (signature, doc and hash included), and false if there is
+// none. It is for showing one symbol, not for walking: the Snapshot leaves these columns in SQLite.
+func ReadSymbol(path string, id model.SymbolID) (model.Symbol, bool, error) {
+	db, err := openReadOnly(path)
+	if err != nil {
+		return model.Symbol{}, false, err
+	}
+	defer db.Close()
+	s := model.Symbol{ID: id}
+	err = db.QueryRow(`SELECT kind, name, parent, pkg, file, start_line, end_line, signature, doc, hash
+		FROM symbols WHERE id = ?`, string(id)).Scan(&s.Kind, &s.Name, &s.Parent, &s.Pkg, &s.File, &s.StartLine,
+		&s.EndLine, &s.Signature, &s.Doc, &s.Hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.Symbol{}, false, nil
+	}
+	if err != nil {
+		return model.Symbol{}, false, fmt.Errorf("store: read symbol %s of %s: %w", id, path, err)
+	}
+	return s, true, nil
+}

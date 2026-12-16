@@ -3,4 +3,14 @@
 //
 // It never formats text (that is render) and keeps no package-level state: every function takes the Snapshot
 // it reads from.
+//
+// Working here:
+//   - Names resolve in five exact tiers, most specific first; the first tier with any match decides
+//     (Resolve's doc). Never fall through to a vaguer tier to make a name unique.
+//   - Callers and callees walk breadth-first with a visited set; an interface call and its dispatch are one
+//     level. Depth has no maximum: MaxResults bounds the output and keeps the closest hits (decisions.md,
+//     2026-12-14). The walk stops after the level that reaches the cap and probes the next for one hit, so a
+//     deep walk from a hub costs what it shows, not the whole reachable graph (Calls.MoreAtLeast).
+//   - Results carry full IDs, never Snapshot node numbers: those mean nothing outside one Snapshot.
+//   - Columns the Snapshot leaves in SQLite (signature, doc) are read through store for the one symbol shown.
 package query
