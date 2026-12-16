@@ -1,6 +1,6 @@
 # M1 step 6 — Structural queries
 
-**Status: approved 2026-12-14.**
+**Status: done 2026-12-15.**
 
 ## Goal
 
@@ -60,7 +60,7 @@ Snapshot
   out, in  CSR                 offsets []int32 (n+1), edges []Edge
   implOut, implIn, dispOut, dispIn   CSR of int32 node numbers
 
-Node  { ID string; Kind model.Kind; HasRow bool; Parent, File int32; Start, End int32 }
+Node  { ID string; Kind model.Kind; HasRow bool; Parent, File int32; Start int32 }
       (the package is the ID up to '#'; the name is the ID's tail; Kind is one of the model constants)
 Edge  { Other int32; File int32; Line int32; How uint8 }     16 bytes with padding
 ```
@@ -246,3 +246,14 @@ import table).
   The step check passes from the terminal:
   `compass callers -repo testdata/shop MemStore.Get` → `api#Server.HandleLogin  api/handler.go:23  via
   auth#Store.Get`. Step done.
+- 2026-12-15: commits 1–3 came out at about twice their planned logic size (~435, ~390, ~270 lines against
+  ~200, ~200, ~150): the streamed reader with the CSR build, and the walk with its cap and probe, ran over the
+  estimate; nothing was found to take out.
+- 2026-12-15: pre-PR review (Codex Astra and Opus; Gemini pending). Fixes: under an interface call, a deeper
+  callee names the implementation it was reached through; query commands no longer swallow Ctrl+C; the capped
+  result keeps only its 50 hits; `Node.Pkg` and the test helper's extra symbols removed; docs (kept edges, the
+  output decision, `implementations` by kind, Reader's long read transaction, render's contract).
+- 2026-12-15: Gemini 4 Neon review (via `agy`). Fixes: callees of an interface method is an error pointing to
+  implementations (it was an empty answer); two uses on one line are one site; the tiers test now has
+  vaguer-tier rivals; `Node.End` dropped (unread; 8 bytes a node); the query functions state their full-ID
+  precondition; design.md's tool table completed; this plan's status set to done.

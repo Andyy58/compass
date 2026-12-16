@@ -24,7 +24,8 @@ type CalleesOptions struct {
 	Values bool // include the functions and methods referenced as values
 }
 
-// Callers returns who calls id. A direct call is a hit; so is an interface call to id when id is an interface
+// Callers returns who calls id, a full ID with a row (Resolve a name first; *NotFoundError otherwise). id must be
+// a function or method. A direct call is a hit; so is an interface call to id when id is an interface
 // method. When id is a concrete method that interface methods dispatch to, their callers are hits marked Via
 // the interface method: an interface call and its dispatch count as one level. Value references to id (or to
 // those interface methods) are hits marked AsValue unless CallsOnly is set.
@@ -55,7 +56,8 @@ func Callers(s *graph.Snapshot, id model.SymbolID, opts CallersOptions) (Calls, 
 	return walk(s, x, opts.Depth, step), nil
 }
 
-// Callees returns what id calls. A call to an interface method is one hit carrying, in Dispatch, the concrete
+// Callees returns what id calls; id is a full ID with a row (*NotFoundError otherwise) of a function or method
+// with a body (an interface method is an error pointing to Implementations). A call to an interface method is one hit carrying, in Dispatch, the concrete
 // methods it may run; the walk goes on from those methods, so an interface call and its dispatch count as one
 // level. Value references are hits marked AsValue only if Values is set; one to an interface method (i.M)
 // carries its dispatch the same way.
@@ -84,8 +86,11 @@ func runnable(s *graph.Snapshot, id model.SymbolID, what string) (int32, error) 
 	if !ok || !s.Node(x).HasRow {
 		return 0, &NotFoundError{Name: string(id)}
 	}
-	switch k := s.Node(x).Kind; k {
-	case model.KindFunc, model.KindMethod, model.KindIfaceMethod:
+	switch k := s.Node(x).Kind; {
+	case k == model.KindIfaceMethod && what == "callees":
+		return 0, fmt.Errorf("%s is an interface method: it has no body to call anything; try implementations for "+
+			"the methods it dispatches to, then callees of those", id)
+	case k == model.KindFunc, k == model.KindMethod, k == model.KindIfaceMethod:
 		return x, nil
 	default:
 		return 0, fmt.Errorf("%s is a %s: %s are for functions and methods; try symbol or implementations",
@@ -143,8 +148,9 @@ func walk(s *graph.Snapshot, x int32, depth int, step func(int32) []seed) Calls 
 				site := Site{File: s.File(sd.edge.File), Line: int(sd.edge.Line)}
 				k := hitKey{node, sd.via, asValue}
 				if j, ok := index[k]; ok {
-					if pred[j] == f.node {
-						level[j].Sites = append(level[j].Sites, site)
+					// Sites from one predecessor arrive sorted; two uses on one line are one site.
+					if ss := level[j].Sites; pred[j] == f.node && ss[len(ss)-1] != site {
+						level[j].Sites = append(ss, site)
 					}
 					continue
 				}
@@ -189,7 +195,7 @@ func walk(s *graph.Snapshot, x int32, depth int, step func(int32) []seed) Calls 
 	}
 	out.Hits = hits
 	if len(hits) > MaxResults {
-		out.Hits = hits[:MaxResults]
+		out.Hits = slices.Clone(hits[:MaxResults]) // not the whole crossing level's array
 		out.More += len(hits) - MaxResults
 	}
 	return out

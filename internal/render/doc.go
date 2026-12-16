@@ -1,5 +1,5 @@
-// Package render turns query results into text for an agent: grouped by file, best first, cut to a token
-// budget.
+// Package render turns query results into text for an agent. The structural queries print as aligned lines,
+// callers and callees as a tree; grouping, ranking and token budgets arrive with explore and MCP (steps 7–8).
 //
 // It decides how results look, never which results are relevant. It imports query only for the result types.
 //

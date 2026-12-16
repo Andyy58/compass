@@ -17,15 +17,15 @@ func runQuery(cmd string, args []string) int {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	repo := fs.String("repo", ".", "the repository whose index to read")
 	indexPath := fs.String("index", "", "read the index here instead of the user cache folder")
-	var depth *int
-	var callsOnly, values *bool
+	depth := 1
+	var callsOnly, values bool
 	switch cmd {
 	case "callers":
-		depth = fs.Int("depth", 1, "levels of callers to walk (no maximum; at most 50 results are shown)")
-		callsOnly = fs.Bool("calls-only", false, "leave out value references (a function passed as a value)")
+		fs.IntVar(&depth, "depth", 1, "levels of callers to walk (no maximum; at most 50 results are shown)")
+		fs.BoolVar(&callsOnly, "calls-only", false, "leave out value references (a function passed as a value)")
 	case "callees":
-		depth = fs.Int("depth", 1, "levels of callees to walk (no maximum; at most 50 results are shown)")
-		values = fs.Bool("values", false, "include the functions and methods referenced as values")
+		fs.IntVar(&depth, "depth", 1, "levels of callees to walk (no maximum; at most 50 results are shown)")
+		fs.BoolVar(&values, "values", false, "include the functions and methods referenced as values")
 	}
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: compass %s [flags] <name>\n\n", cmd)
@@ -46,7 +46,7 @@ func runQuery(cmd string, args []string) int {
 }
 
 // query1 loads the Snapshot, resolves name and writes the answer to cmd to stdout.
-func query1(cmd, name, repo, indexPath string, depth *int, callsOnly, values *bool) error {
+func query1(cmd, name, repo, indexPath string, depth int, callsOnly, values bool) error {
 	if indexPath == "" {
 		p, err := store.DefaultPath(repo)
 		if err != nil {
@@ -70,13 +70,13 @@ func query1(cmd, name, repo, indexPath string, depth *int, callsOnly, values *bo
 		}
 		return render.Symbol(os.Stdout, s.Module, info)
 	case "callers":
-		c, err := query.Callers(s, id, query.CallersOptions{Depth: *depth, CallsOnly: *callsOnly})
+		c, err := query.Callers(s, id, query.CallersOptions{Depth: depth, CallsOnly: callsOnly})
 		if err != nil {
 			return err
 		}
 		return render.Calls(os.Stdout, s.Module, "callers", c)
 	case "callees":
-		c, err := query.Callees(s, id, query.CalleesOptions{Depth: *depth, Values: *values})
+		c, err := query.Callees(s, id, query.CalleesOptions{Depth: depth, Values: values})
 		if err != nil {
 			return err
 		}

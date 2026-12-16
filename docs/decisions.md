@@ -49,7 +49,8 @@ open (design.md § M1 open decisions).
 ## 2026-12-09 — M1 facts: symbols, uses, implements
 
 Uses carry `how` ∈ {`call`, `iface_call`, `other`}, with file and line, one row per use. The Snapshot keeps one
-edge per use too (step 6); counts per pair, such as M2's edge weights, are counted from them, not stored.
+edge per use it loads (calls, interface calls, value references; step 6); counts per pair, such as M2's edge
+weights, are counted from them, not stored.
 `implements` and `dispatches_to` are computed in a global pass with `types.Implements`; empty interfaces are
 skipped. Calls into the standard library and dependencies are dropped and counted. Test files are not indexed in
 M1 (`Tests: false`).
@@ -320,4 +321,8 @@ working agreements.
   hit; finding one adds it to N and prints "… N+ more". A "+" appears only when more hits are known to exist.
   A level with no new hit ends the walk, since the walk only goes on from new hits.
 - `render` gets its first code in this step. No freshness check until step 7. `symbol` reads source from disk;
-  a missing or shorter file gives the row and a note.
+  a missing or shorter file gives the row and a note, no source.
+- Output (settled in commit 3, the goldens show it): IDs without the module path; callers and callees as a tree,
+  each deeper result under the one it was reached from (and, under an interface call, naming the
+  implementation it was reached through); sites grouped by file; the cap as "… N more" / "… N+ more". Token
+  budgets and the MCP form remain open (steps 7–8).

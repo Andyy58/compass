@@ -159,15 +159,13 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-// symbols writes an index of functions in the module m, plus extra symbols, with a call from each pair's first
+// symbols writes an index of functions in the module m, with a call from each pair's first
 // ID to its second, all in a/a.go at line 10+i, and builds its Snapshot. An ID with "#I." is an interface method,
 // called through the interface; a second ID starting with "&" is referenced as a value, not called.
 // symbolsDispatch also takes dispatch rows.
-func symbols(t *testing.T, calls [][2]string, extra ...model.Symbol) *graph.Snapshot {
-	return symbolsDispatch(t, calls, nil, extra...)
-}
+func symbols(t *testing.T, calls [][2]string) *graph.Snapshot { return symbolsDispatch(t, calls, nil) }
 
-func symbolsDispatch(t *testing.T, calls, dispatch [][2]string, extra ...model.Symbol) *graph.Snapshot {
+func symbolsDispatch(t *testing.T, calls, dispatch [][2]string) *graph.Snapshot {
 	t.Helper()
 	var syms []model.Symbol
 	var uses []model.Use
@@ -195,7 +193,6 @@ func symbolsDispatch(t *testing.T, calls, dispatch [][2]string, extra ...model.S
 		uses = append(uses, model.Use{From: model.SymbolID(c[0]), To: model.SymbolID(c[1]), File: "a/a.go",
 			Line: 10 + i, How: how})
 	}
-	syms = append(syms, extra...)
 	slices.SortFunc(syms, func(a, b model.Symbol) int { return strings.Compare(string(a.ID), string(b.ID)) })
 	idx := model.Index{Module: "m", Root: t.TempDir(), Files: []model.File{{Path: "a/a.go", Pkg: "m/a"}},
 		Packages: []model.Package{{Path: "m/a", Name: "a"}, {Path: "m/x/store", Name: "store"}, {Path: "m/y/store", Name: "store"}},
@@ -218,12 +215,11 @@ func symbolsDispatch(t *testing.T, calls, dispatch [][2]string, extra ...model.S
 // TestTiers: the first tier with a match decides, even when a vaguer tier would match something else, and a tie
 // at a tier is returned as candidates rather than settled by another tier.
 func TestTiers(t *testing.T) {
-	typ := func(id string) model.Symbol {
-		return model.Symbol{ID: model.SymbolID(id), Kind: model.KindType, Name: id[strings.LastIndexAny(id, "#.")+1:],
-			Pkg: id[:strings.IndexByte(id, '#')], File: "a/a.go", StartLine: 1, EndLine: 1}
-	}
-	s := symbols(t, [][2]string{{"m/a#p.Q", "m/a#F"}, {"m/x/store#Get", "m/y/store#Get"}}, typ("m/a#p"))
-	// "a.F" is tier 3 (package a, func F); nothing at tier 4 is named "a.F".
+	// m/x/store#a.F and m/a#store.Get are vaguer-tier matches for "a.F" and "store.Get" (a method F of a type a,
+	// a method Get of a type store): neither may win over, or break a tie at, a more specific tier.
+	s := symbols(t, [][2]string{{"m/a#p.Q", "m/a#F"}, {"m/x/store#Get", "m/y/store#Get"},
+		{"m/x/store#a.F", "m/a#store.Get"}})
+	// "a.F" is tier 3 (package a, func F), though tier 4 also has an "a.F".
 	if got, err := Resolve(s, "a.F"); got != "m/a#F" || err != nil {
 		t.Errorf("Resolve(a.F) = %q, %v", got, err)
 	}
@@ -231,10 +227,12 @@ func TestTiers(t *testing.T) {
 	if got, err := Resolve(s, "p.Q"); got != "m/a#p.Q" || err != nil {
 		t.Errorf("Resolve(p.Q) = %q, %v", got, err)
 	}
-	// "store.Get": two packages named store, so two candidates at tier 3.
+	// "store.Get": two packages named store, so two candidates at tier 3; tier 4's unique m/a#store.Get does not
+	// settle the tie.
 	var amb *AmbiguousError
-	if _, err := Resolve(s, "store.Get"); !errors.As(err, &amb) || len(amb.Candidates) != 2 {
-		t.Errorf("Resolve(store.Get): %v; want two candidates", err)
+	if _, err := Resolve(s, "store.Get"); !errors.As(err, &amb) || len(amb.Candidates) != 2 ||
+		amb.Candidates[0].ID != "m/x/store#Get" || amb.Candidates[1].ID != "m/y/store#Get" {
+		t.Errorf("Resolve(store.Get): %v; want the two tier-3 candidates", err)
 	}
 }
 
@@ -360,6 +358,11 @@ func TestNotAFunction(t *testing.T) {
 	if _, err := Callees(s, "example.com/shop/auth#Token.UserID", CalleesOptions{}); err == nil {
 		t.Error("callees of a field: no error")
 	}
+	// An interface method has no body: callees of it points to implementations, not an empty answer.
+	if _, err := Callees(s, "example.com/shop/auth#Store.Get", CalleesOptions{}); err == nil ||
+		!strings.Contains(err.Error(), "try implementations") {
+		t.Errorf("callees of an interface method: %v", err)
+	}
 }
 
 func TestSymbol(t *testing.T) {
@@ -404,4 +407,26 @@ func TestSymbol(t *testing.T) {
 	if err != nil || info.Source != nil || !strings.Contains(info.Note, "has changed") {
 		t.Errorf("Symbol with its file cut short: %+v, %v", info, err)
 	}
+}
+
+// TestSameLine: two uses of one callee on one line (f(1) + f(2)) are one site.
+func TestSameLine(t *testing.T) {
+	fn := func(id string) model.Symbol {
+		return model.Symbol{ID: model.SymbolID(id), Kind: model.KindFunc, Name: id[strings.IndexByte(id, '#')+1:],
+			Pkg: "m/a", File: "a/a.go", StartLine: 1, EndLine: 1}
+	}
+	use := model.Use{From: "m/a#A", To: "m/a#F", File: "a/a.go", Line: 42, How: model.HowCall}
+	idx := model.Index{Module: "m", Root: t.TempDir(), Files: []model.File{{Path: "a/a.go", Pkg: "m/a"}},
+		Packages: []model.Package{{Path: "m/a", Name: "a"}},
+		Facts:    []model.PackageFacts{{Package: "m/a", Symbols: []model.Symbol{fn("m/a#A"), fn("m/a#F")}, Uses: []model.Use{use, use}}}}
+	path := filepath.Join(t.TempDir(), "index.db")
+	if err := store.Write(path, idx); err != nil {
+		t.Fatal(err)
+	}
+	s, err := graph.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := Callees(s, "m/a#A", CalleesOptions{})
+	check(t, "two calls on one line", c, err, "1 m/a#F a/a.go:42\n")
 }

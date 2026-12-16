@@ -26,20 +26,20 @@ pkgname.Name (auth.Store.Get), Type.Method or a bare name. Query commands read t
 `
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	code := run(ctx, os.Args[1:])
-	stop()
-	os.Exit(code)
+	os.Exit(run(os.Args[1:]))
 }
 
-// run dispatches to a subcommand and returns the process exit code.
-func run(ctx context.Context, args []string) int {
+// run dispatches to a subcommand and returns the process exit code. Only index catches Ctrl+C, to stop cleanly;
+// the query commands do not watch a context, so an interrupt ends them at once.
+func run(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, usage)
 		return 2
 	}
 	switch args[0] {
 	case "index":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
 		return runIndex(ctx, args[1:])
 	case "symbol", "callers", "callees", "implementations":
 		return runQuery(args[0], args[1:])

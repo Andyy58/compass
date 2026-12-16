@@ -184,3 +184,28 @@ func TestMore(t *testing.T) {
 		}
 	}
 }
+
+// TestDispatchTarget: under an interface call, each deeper hit names the implementation it was reached through.
+func TestDispatchTarget(t *testing.T) {
+	ref := func(id string) query.Ref {
+		return query.Ref{ID: model.SymbolID(id), Kind: model.KindMethod, HasRow: true}
+	}
+	site := []query.Site{{File: "a.go", Line: 1}}
+	c := query.Calls{Of: query.Ref{ID: "m/a#F", Kind: model.KindFunc, File: "a.go", Line: 1, HasRow: true}, Hits: []query.Hit{
+		{Ref: ref("m/a#I.M"), Depth: 1, Sites: site, Dispatch: []query.Ref{ref("m/a#A.M"), ref("m/a#B.M")}},
+		{Ref: ref("m/a#X"), Depth: 2, Sites: site, Path: []model.SymbolID{"m/a#I.M", "m/a#A.M"}},
+		{Ref: ref("m/a#Y"), Depth: 2, Sites: site, Path: []model.SymbolID{"m/a#I.M", "m/a#B.M"}},
+	}}
+	var b strings.Builder
+	if err := Calls(&b, "m", "callees", c); err != nil {
+		t.Fatal(err)
+	}
+	want := `callees of a#F (func, a.go:1)
+  a#I.M  a.go:1  interface call → a#A.M, a#B.M
+    a#X  a.go:1  in a#A.M
+    a#Y  a.go:1  in a#B.M
+`
+	if b.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", b.String(), want)
+	}
+}

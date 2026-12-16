@@ -11,7 +11,7 @@ import (
 	"github.com/andyy58/compass/internal/query"
 )
 
-// Calls writes callers or callees (what names which) of c.Of: one line per hit, a deeper hit indented under the
+// Calls writes callers or callees of c.Of (what is "callers" or "callees", the heading's first word): one line per hit, a deeper hit indented under the
 // hit it was reached from, then "… N more" (or "… N+ more" when there are known to be more) if the cap cut any.
 // IDs are shown without module.
 func Calls(w io.Writer, module, what string, c query.Calls) error {
@@ -21,18 +21,24 @@ func Calls(w io.Writer, module, what string, c query.Calls) error {
 		b.WriteString("  none\n")
 	}
 	rows := make([]row, 0, len(c.Hits))
-	var add func(i int)
+	var add func(i int, parent []model.SymbolID)
 	children := tree(c.Hits)
-	add = func(i int) {
+	add = func(i int, parent []model.SymbolID) {
 		h := c.Hits[i]
-		rows = append(rows, row{indent: 2 * h.Depth, id: short(module, h.ID), rest: callNotes(module, h)})
+		notes := callNotes(module, h)
+		// Under an interface call, the path also holds the dispatch target the hit was reached through: name it,
+		// or two implementations' callees would look alike.
+		if len(h.Path) > len(parent) {
+			notes += "  in " + short(module, h.Path[len(parent)])
+		}
+		rows = append(rows, row{indent: 2 * h.Depth, id: short(module, h.ID), rest: notes})
 		for _, j := range children[i] {
-			add(j)
+			add(j, append(slices.Clip(h.Path), h.ID))
 		}
 	}
 	for i, h := range c.Hits {
 		if h.Depth == 1 {
-			add(i)
+			add(i, nil)
 		}
 	}
 	writeRows(b, rows)

@@ -53,7 +53,8 @@ to do instead.
   and new connections share `-wal`/`-shm` and can corrupt it (sqlite.org/howtocorrupt.html § 2.5). `store`
   updates `index.db` in place instead, and drops tables rather than the file on a schema change.
 - Keep read transactions short: a checkpoint cannot pass a reader's open snapshot, so the `-wal` file grows until
-  it closes. One read transaction per query (`Dump`'s queries share one, to see one version).
+  it closes. One read transaction per query (`Dump`'s queries share one, to see one version; so does a Snapshot build
+  through `store.Reader`, ~70 ms on x/tools and ~3.5 s at 50×, closed as soon as the build ends).
 - The system `sqlite3` on macOS cannot open the index read-only (`-readonly` or `file:…?mode=ro`) once the
   writer has closed and SQLite has removed `-wal`/`-shm`; the same `mode=ro` through `modernc.org/sqlite`, as
   compass's readers use, can. Query it by hand with plain `sqlite3`.

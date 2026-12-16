@@ -99,7 +99,7 @@ func (b *builder) symbol(sym model.Symbol) error {
 		}
 	}
 	b.s.nodes[i] = Node{ID: sym.ID, Kind: kind, HasRow: true, Parent: parent, File: b.file(sym.File),
-		Start: int32(sym.StartLine), End: int32(sym.EndLine)}
+		Start: int32(sym.StartLine)}
 	b.s.rows++
 	qual := id[strings.IndexByte(id, '#')+1:]
 	b.s.byQual[qual] = append(b.s.byQual[qual], i)

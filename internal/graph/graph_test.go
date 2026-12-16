@@ -73,8 +73,7 @@ func TestShop(t *testing.T) {
 	login := node(t, s, "example.com/shop/api#Server.HandleLogin")
 	n := s.Node(login)
 	if n.Kind != model.KindMethod || s.File(n.File) != "api/handler.go" ||
-		n.Start != 15 || n.End != 28 || s.Node(n.Parent).ID != "example.com/shop/api#Server" ||
-		n.Pkg() != "example.com/shop/api" {
+		n.Start != 15 || s.Node(n.Parent).ID != "example.com/shop/api#Server" {
 		t.Errorf("HandleLogin's node: %+v", n)
 	}
 	// Field reads (Server.Store, Token.UserID) and a var (ErrMalformed) are not kept.

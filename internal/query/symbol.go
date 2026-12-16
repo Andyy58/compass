@@ -11,9 +11,9 @@ import (
 	"github.com/andyy58/compass/internal/store"
 )
 
-// Symbol returns id's full row (signature and doc are read from the index, which the Snapshot does not hold),
-// its members, and its source lines read from disk now. A file that is gone or shorter than the declaration
-// gives what could be read and a Note, not an error: source is not stored (design.md § The data).
+// Symbol returns, for a full ID with a row (*NotFoundError otherwise), id's full row (signature and doc are read from the index, which the Snapshot does not hold),
+// its members, and its source lines read from disk now. A file that is gone, unreadable or shorter than the
+// declaration gives no source and a Note, not an error: source is not stored (design.md § The data).
 func Symbol(s *graph.Snapshot, id model.SymbolID) (SymbolInfo, error) {
 	x, ok := s.Lookup(id)
 	if !ok || !s.Node(x).HasRow {
@@ -48,7 +48,8 @@ func members(s *graph.Snapshot, x int32) []int32 {
 	return out
 }
 
-// source reads lines start..end of path. It returns what it could read and a note when that is not all of it.
+// source reads lines start..end of path. It returns nil and a note when it cannot read all of them: a shorter
+// file has changed since indexing, so its lines may not be this declaration.
 func source(path string, start, end int) ([]string, string) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -74,7 +75,7 @@ func source(path string, start, end int) ([]string, string) {
 	return lines, ""
 }
 
-// Implementations answers by id's kind: an interface gives the types implementing it; a struct or other named
+// Implementations answers, for a full ID with a row (*NotFoundError otherwise), by id's kind: an interface gives the types implementing it; a struct or other named
 // type, the interfaces it implements; an interface method, the methods its calls dispatch to; a method, the
 // interface methods that dispatch to it.
 func Implementations(s *graph.Snapshot, id model.SymbolID) (Impls, error) {

@@ -1,14 +1,13 @@
 package graph
 
 import (
-	"strings"
-
 	"github.com/andyy58/compass/internal/model"
 )
 
 // Snapshot is the index in memory, shaped for walking: every symbol ID numbered densely, and for each node its
 // edges as ranges of flat arrays (CSR: one edge array per direction, plus offsets). Node numbers and file
 // indexes are only meaningful inside one Snapshot. Read-only once built, so it is safe to share across goroutines.
+// Every slice it returns is shared with it: callers must not modify one.
 type Snapshot struct {
 	Module    string // module path from go.mod
 	Root      string // absolute repo root the paths are relative to
@@ -35,13 +34,6 @@ type Node struct {
 	Parent int32 // node of the owning type; -1 if none
 	File   int32 // index into the Snapshot's files; -1 without a row
 	Start  int32 // first line of the declaration
-	End    int32 // last line of the declaration
-}
-
-// Pkg is the import path of the node's package: its ID up to '#'.
-func (n Node) Pkg() string {
-	id := string(n.ID)
-	return id[:strings.IndexByte(id, '#')]
 }
 
 // Edge is one stored use seen from one end: Other is the node at the far end (the target on an outgoing edge, the
@@ -72,7 +64,7 @@ const (
 	howValue // an other use, kept only when it is a value reference to a function or method
 )
 
-// howCode returns h's byte, or 0 for a use queries do not read.
+// howCode returns h's byte, or 0 for a how it does not know. Which other uses are kept is builder.use's call.
 func howCode(h model.How) uint8 {
 	switch h {
 	case model.HowCall:
@@ -92,8 +84,6 @@ type csr[T any] struct {
 }
 
 func (c csr[T]) of(i int32) []T { return c.items[c.off[i]:c.off[i+1]] }
-
-// Every slice a Snapshot returns is shared with it: callers must not modify one.
 
 // Rows is the number of nodes with a symbol row: nodes 0..Rows()-1, in ID order.
 func (s *Snapshot) Rows() int { return s.rows }
