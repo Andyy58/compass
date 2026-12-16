@@ -93,16 +93,17 @@ Exact and case-sensitive (Go names are). Only nodes with a symbol row are named.
 | Query | Returns |
 |---|---|
 | `Symbol(X)` | X's row (signature and doc read from SQLite), its members (`parent = X`) and its source lines read from `Root/File` |
-| `Callers(X, depth)` | incoming `call` uses of X; if X is an interface method, its incoming `iface_call` uses; if X is a concrete method an interface method dispatches to, that method's incoming `iface_call` uses, marked *via* it; and value references to X, marked *as value* (left out with `-calls-only`) |
-| `Callees(X, depth)` | outgoing `call` uses; each outgoing `iface_call` gives the interface method and, from dispatch rows, the methods it may run; with `-values`, also the funcs and methods X references as values |
+| `Callers(X, depth)` | incoming `call` uses of X; if X is an interface method, its incoming `iface_call` uses; if X is a concrete method an interface method dispatches to, that method's incoming `iface_call` uses, marked *via* it; and value references to X, or to such an interface method (`i.M` passed as a value may run X), marked *as value* (left out with `-calls-only`) |
+| `Callees(X, depth)` | outgoing `call` uses; each outgoing `iface_call` gives the interface method and, from dispatch rows, the methods it may run; with `-values`, also the funcs and methods X references as values (an interface method value `i.M` carries its dispatch, like a call) |
 | `Implementations(X)` | interface → the types implementing it; type → the interfaces it implements; interface method → the methods it dispatches to; concrete method → the interface methods that dispatch to it |
 
 - **Value reference:** an `other` use whose target is a func or method, such as `mux.HandleFunc("/login",
   s.HandleLogin)`: `HandleLogin` runs, but not from a call in this code. Callers show them by default, since a
   caller list without them misses real entry points; callees leave them out by default, since most are
   arguments, not code X runs. Field reads and type mentions are in neither.
-- One result per (symbol, via, as-value) triple, carrying every line of its uses (a function calling `Get`
-  twice is one caller with two lines).
+- One result per (symbol, via, as-value) triple, carrying every line of its uses from one predecessor (a
+  function calling `Get` twice is one caller with two lines). At depth > 1, a result reached from two
+  predecessors in one level keeps the first's path and lines (tech-debt.md).
 - **Depth:** default 1, no maximum. The walk is breadth-first: every depth-1 result, then depth 2, and so on, to
   the depth asked. An interface call and its dispatch count as one level. A visited set stops cycles; each
   result at depth > 1 carries its path from X.
@@ -237,3 +238,6 @@ import table).
   waiting for review.
 - 2026-12-15: owner (relayed): the walk stops after the level that reaches the cap, with Calls.MoreAtLeast for
   "N+ more"; the dropped second routes of a hit go to tech-debt.md as a step 9 eval check.
+- 2026-12-15: commits 1 and 2 committed (a3a1324, fe5dde2). Codex review of commit 2; fixes: an interface
+  method value carries its dispatch in callees, a shortened file shows no source, numbered init IDs resolve at
+  tier 3, simpler seeds and walk (no frontier at the last level, no re-sorts), docs.

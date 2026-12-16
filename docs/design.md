@@ -311,8 +311,8 @@ SELECT from_id, line, how FROM uses WHERE to_id = 'example.com/shop/auth#Parse';
 | Tool | Lookup |
 |---|---|
 | `symbol(X)` | X's row + source from file |
-| `callees(X)` | outgoing call / iface_call uses; iface_call also follows dispatch rows; value references only on request |
-| `callers(X)` | incoming call uses; plus, if an interface method dispatches to X, that method's incoming iface_call uses; plus value references to X (a func or method passed as a value), marked, unless calls only are asked |
+| `callees(X)` | outgoing call / iface_call uses; iface_call also follows dispatch rows; value references only on request (an interface method value `i.M` follows dispatch rows too) |
+| `callers(X)` | incoming call uses; plus, if an interface method dispatches to X, that method's incoming iface_call uses; plus value references to X (a func or method passed as a value), or to such an interface method, marked, unless calls only are asked |
 | `implementations(X)` | implements rows on either side |
 
 Names: resolve in tiers, most specific first: full ID, ID without the module, `pkgname.Rest`, the part after `#` (`MemStore.Get`), the last name (`Get`). The first tier with any match decides; several matches there return the candidates. Exact and case-sensitive.

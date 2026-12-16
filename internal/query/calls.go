@@ -38,10 +38,8 @@ func Callers(s *graph.Snapshot, id model.SymbolID, opts CallersOptions) (Calls, 
 		add := func(e graph.Edge, via int32) {
 			switch {
 			case e.How() == model.HowOther && opts.CallsOnly:
-			case e.How() == model.HowOther:
-				out = append(out, seed{node: e.Other, via: via, asValue: true, edge: e})
-			case via < 0 || e.How() == model.HowIfaceCall:
-				out = append(out, seed{node: e.Other, via: via, edge: e})
+			case e.How() == model.HowOther, via < 0, e.How() == model.HowIfaceCall:
+				out = append(out, seed{via: via, edge: e})
 			}
 		}
 		for _, e := range s.In(t) {
@@ -59,7 +57,8 @@ func Callers(s *graph.Snapshot, id model.SymbolID, opts CallersOptions) (Calls, 
 
 // Callees returns what id calls. A call to an interface method is one hit carrying, in Dispatch, the concrete
 // methods it may run; the walk goes on from those methods, so an interface call and its dispatch count as one
-// level. Value references are hits marked AsValue only if Values is set.
+// level. Value references are hits marked AsValue only if Values is set; one to an interface method (i.M)
+// carries its dispatch the same way.
 func Callees(s *graph.Snapshot, id model.SymbolID, opts CalleesOptions) (Calls, error) {
 	x, err := runnable(s, id, "callees")
 	if err != nil {
@@ -68,16 +67,11 @@ func Callees(s *graph.Snapshot, id model.SymbolID, opts CalleesOptions) (Calls, 
 	step := func(t int32) []seed {
 		var out []seed
 		for _, e := range s.Out(t) {
-			switch e.How() {
-			case model.HowCall:
-				out = append(out, seed{node: e.Other, via: -1, edge: e})
-			case model.HowIfaceCall:
-				out = append(out, seed{node: e.Other, via: -1, edge: e, dispatch: s.DispatchesTo(e.Other)})
-			case model.HowOther:
-				if opts.Values {
-					out = append(out, seed{node: e.Other, via: -1, asValue: true, edge: e})
-				}
+			if e.How() == model.HowOther && !opts.Values {
+				continue
 			}
+			// An interface method, called or taken as a value (i.M), runs one of its dispatch targets.
+			out = append(out, seed{via: -1, edge: e, dispatch: s.DispatchesTo(e.Other)})
 		}
 		return out
 	}
@@ -99,11 +93,9 @@ func runnable(s *graph.Snapshot, id model.SymbolID, what string) (int32, error) 
 	}
 }
 
-// seed is one use found from a node on the walk.
+// seed is one use found from a node on the walk: edge.Other is the hit, an `other` edge a value reference.
 type seed struct {
-	node     int32
 	via      int32 // -1 if none
-	asValue  bool
 	edge     graph.Edge
 	dispatch []int32 // callees: the interface method's dispatch targets, where the walk goes on from
 }
@@ -123,7 +115,8 @@ type hitKey struct {
 // walk runs step breadth-first from x for depth levels and returns the hits, the closest first, capped at
 // MaxResults. A node is expanded once (a visited set stops cycles); below the first level a node already
 // visited is not listed again. At the first level it is (a recursive function is its own caller). A hit
-// found from two predecessors keeps the first, in walk order, as its path and sites.
+// found from two predecessors keeps the first, in walk order, as its path and sites; those come from one
+// predecessor's In or Out range, already in file and line order.
 //
 // The level that reaches MaxResults is finished (its hits sort by ID, so it must be whole) and the walk stops
 // there: More counts what that level cut. If a level remains, probe looks for one new hit in it; finding one
@@ -143,18 +136,19 @@ func walk(s *graph.Snapshot, x int32, depth int, step func(int32) []seed) Calls 
 		var next []front
 		for _, f := range frontier {
 			for _, sd := range step(f.node) {
-				if d > 1 && visited[sd.node] {
+				node, asValue := sd.edge.Other, sd.edge.How() == model.HowOther
+				if d > 1 && visited[node] {
 					continue
 				}
 				site := Site{File: s.File(sd.edge.File), Line: int(sd.edge.Line)}
-				k := hitKey{sd.node, sd.via, sd.asValue}
+				k := hitKey{node, sd.via, asValue}
 				if j, ok := index[k]; ok {
 					if pred[j] == f.node {
 						level[j].Sites = append(level[j].Sites, site)
 					}
 					continue
 				}
-				h := Hit{Ref: ref(s, sd.node), Depth: d, Path: f.path, AsValue: sd.asValue,
+				h := Hit{Ref: ref(s, node), Depth: d, Path: f.path, AsValue: asValue,
 					Dispatch: refs(s, sd.dispatch), Sites: []Site{site}}
 				if sd.via >= 0 {
 					h.Via = s.Node(sd.via).ID
@@ -162,9 +156,12 @@ func walk(s *graph.Snapshot, x int32, depth int, step func(int32) []seed) Calls 
 				index[k] = len(level)
 				level = append(level, h)
 				pred = append(pred, f.node)
-				path := append(slices.Clip(f.path), s.Node(sd.node).ID)
-				if sd.dispatch == nil {
-					next = append(next, front{sd.node, path})
+				if d == depth {
+					continue // no level follows: no frontier to build
+				}
+				path := append(slices.Clip(f.path), s.Node(node).ID)
+				if len(sd.dispatch) == 0 {
+					next = append(next, front{node, path})
 				}
 				for _, t := range sd.dispatch {
 					next = append(next, front{t, append(slices.Clip(path), s.Node(t).ID)})
@@ -180,11 +177,6 @@ func walk(s *graph.Snapshot, x int32, depth int, step func(int32) []seed) Calls 
 		}
 		for k := range index {
 			visited[k.node] = true // an interface method listed with its dispatch is not listed again
-		}
-		for _, h := range level {
-			slices.SortFunc(h.Sites, func(a, b Site) int {
-				return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line))
-			})
 		}
 		slices.SortStableFunc(level, compareHits)
 		hits = append(hits, level...)
@@ -208,7 +200,7 @@ func walk(s *graph.Snapshot, x int32, depth int, step func(int32) []seed) Calls 
 func probe(frontier []front, visited map[int32]bool, step func(int32) []seed) bool {
 	for _, f := range frontier {
 		for _, sd := range step(f.node) {
-			if !visited[sd.node] {
+			if !visited[sd.edge.Other] {
 				return true
 			}
 		}

@@ -9,8 +9,9 @@
 //     (Resolve's doc). Never fall through to a vaguer tier to make a name unique.
 //   - Callers and callees walk breadth-first with a visited set; an interface call and its dispatch are one
 //     level. Depth has no maximum: MaxResults bounds the output and keeps the closest hits (decisions.md,
-//     2026-12-14). The walk stops after the level that reaches the cap and probes the next for one hit, so a
-//     deep walk from a hub costs what it shows, not the whole reachable graph (Calls.MoreAtLeast).
+//     2026-12-14). The walk stops after the level that reaches the cap and probes the next for one hit
+//     (Calls.MoreAtLeast): it costs every level up to and including that one, which may be thousands of hits
+//     to return 50, plus the probe, never the whole reachable graph past it.
 //   - Results carry full IDs, never Snapshot node numbers: those mean nothing outside one Snapshot.
 //   - Columns the Snapshot leaves in SQLite (signature, doc) are read through store for the one symbol shown.
 package query

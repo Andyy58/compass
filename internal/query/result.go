@@ -58,7 +58,7 @@ type SymbolInfo struct {
 	Symbol  model.Symbol
 	Members []Ref    // symbols whose parent is this one, sorted by ID
 	Source  []string // lines Symbol.StartLine to EndLine of Root/File; nil when Note says why
-	Note    string   // why Source is missing or short, "" otherwise
+	Note    string   // why Source is missing (the file is gone, unreadable or shorter than the range), "" otherwise
 }
 
 // NotFoundError is returned when a name matches no symbol.

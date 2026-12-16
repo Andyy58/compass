@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 
 	"github.com/andyy58/compass/internal/graph"
 	"github.com/andyy58/compass/internal/model"
@@ -65,10 +64,11 @@ func source(path string, start, end int) ([]string, string) {
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return lines, fmt.Sprintf("source cut short: %v", err)
+		return nil, fmt.Sprintf("source not shown: %v", err)
 	}
 	if len(lines) < end-start+1 {
-		return lines, fmt.Sprintf("source cut short: the file has changed since it was indexed (%d of %d lines)",
+		// The file changed since it was indexed: the lines there may not be this declaration at all.
+		return nil, fmt.Sprintf("source not shown: the file has changed since it was indexed (%d of %d lines)",
 			len(lines), end-start+1)
 	}
 	return lines, ""
@@ -97,7 +97,6 @@ func Implementations(s *graph.Snapshot, id model.SymbolID) (Impls, error) {
 		return Impls{}, fmt.Errorf("%s is a %s: implementations are for types, interfaces and methods; try symbol",
 			id, k)
 	}
-	out.Items = refs(s, items)
-	sort.Slice(out.Items, func(i, j int) bool { return out.Items[i].ID < out.Items[j].ID })
+	out.Items = refs(s, items) // the Snapshot keeps each relation sorted by ID
 	return out, nil
 }

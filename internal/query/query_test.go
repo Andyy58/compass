@@ -147,6 +147,10 @@ func TestResolve(t *testing.T) {
 	if !errors.As(err, &amb) || len(amb.Candidates) != 3 || amb.Candidates[0].ID != "example.com/shop/auth#MemStore.Get" {
 		t.Errorf("Resolve(Get): %v; want three candidates sorted by ID", err)
 	}
+	// A numbered init's ID holds a second "#": tier 3 still finds it.
+	if got, err := Resolve(load(t, fixture("kinds")), "inits.init@inits/a.go#2"); got != "example.com/kinds/inits#init@inits/a.go#2" || err != nil {
+		t.Errorf("Resolve(inits.init@inits/a.go#2) = %q, %v", got, err)
+	}
 	var nf *NotFoundError
 	for _, name := range []string{"Nope", "memstore.get", "example.com/shop/auth"} {
 		if _, err := Resolve(s, name); !errors.As(err, &nf) {
@@ -157,7 +161,8 @@ func TestResolve(t *testing.T) {
 
 // symbols writes an index of functions in the module m, plus extra symbols, with a call from each pair's first
 // ID to its second, all in a/a.go at line 10+i, and builds its Snapshot. An ID with "#I." is an interface method,
-// called through the interface; symbolsDispatch also takes dispatch rows.
+// called through the interface; a second ID starting with "&" is referenced as a value, not called.
+// symbolsDispatch also takes dispatch rows.
 func symbols(t *testing.T, calls [][2]string, extra ...model.Symbol) *graph.Snapshot {
 	return symbolsDispatch(t, calls, nil, extra...)
 }
@@ -168,6 +173,13 @@ func symbolsDispatch(t *testing.T, calls, dispatch [][2]string, extra ...model.S
 	var uses []model.Use
 	seen := map[string]bool{}
 	for i, c := range calls {
+		how := model.HowCall
+		if strings.Contains(c[1], "#I.") {
+			how = model.HowIfaceCall
+		}
+		if to, ok := strings.CutPrefix(c[1], "&"); ok {
+			c[1], how = to, model.HowOther
+		}
 		for _, id := range c {
 			if !seen[id] {
 				seen[id] = true
@@ -179,10 +191,6 @@ func symbolsDispatch(t *testing.T, calls, dispatch [][2]string, extra ...model.S
 				syms = append(syms, model.Symbol{ID: model.SymbolID(id), Kind: kind, Name: name,
 					Pkg: id[:strings.IndexByte(id, '#')], File: "a/a.go", StartLine: 1, EndLine: 1})
 			}
-		}
-		how := model.HowCall
-		if strings.Contains(c[1], "#I.") {
-			how = model.HowIfaceCall
 		}
 		uses = append(uses, model.Use{From: model.SymbolID(c[0]), To: model.SymbolID(c[1]), File: "a/a.go",
 			Line: 10 + i, How: how})
@@ -255,6 +263,25 @@ func TestDepth(t *testing.T) {
 1 m/a#I.M a/a.go:11 =>m/a#T.M
 2 m/a#C a/a.go:13 <m/a#I.M <m/a#T.M
 `)
+
+	// An interface method taken as a value (i.M) carries its dispatch like a call does: the walk goes on from
+	// T.M, though B's later call to I.M is not listed again.
+	s = symbolsDispatch(t, [][2]string{{"m/a#A", "&m/a#I.M"}, {"m/a#A", "m/a#B"}, {"m/a#B", "m/a#I.M"},
+		{"m/a#T.M", "m/a#C"}, {"m/a#X", "&m/a#I.M"}}, [][2]string{{"m/a#I.M", "m/a#T.M"}})
+	c, err = Callees(s, "m/a#A", CalleesOptions{Depth: 3, Values: true})
+	check(t, "callees through an interface method value", c, err, `1 m/a#B a/a.go:11
+1 m/a#I.M a/a.go:10 as-value =>m/a#T.M
+2 m/a#C a/a.go:13 <m/a#I.M <m/a#T.M
+`)
+	// Callers of T.M: a value reference to I.M may run T.M too, so A and X are callers as values via I.M; B's
+	// interface call is a caller via I.M.
+	c, err = Callers(s, "m/a#T.M", CallersOptions{})
+	check(t, "callers through an interface method value", c, err, `1 m/a#A a/a.go:10 via m/a#I.M as-value
+1 m/a#B a/a.go:12 via m/a#I.M
+1 m/a#X a/a.go:14 via m/a#I.M as-value
+`)
+	c, err = Callers(s, "m/a#T.M", CallersOptions{CallsOnly: true})
+	check(t, "calls only through an interface method", c, err, "1 m/a#B a/a.go:12 via m/a#I.M\n")
 
 	// The cap: the walk stops after the level that reaches MaxResults. More is a lower bound only when a level
 	// after it is known to hold a hit.
@@ -368,5 +395,13 @@ func TestSymbol(t *testing.T) {
 	info, err = Symbol(s, "example.com/shop/auth#Store")
 	if err != nil || info.Source != nil || !strings.Contains(info.Note, "source not shown") {
 		t.Errorf("Symbol with its file gone: %+v, %v", info, err)
+	}
+	// A file shorter than the declaration has changed: its lines may not be this declaration, so none are shown.
+	if err := os.WriteFile(filepath.Join(dir, "auth", "store.go"), []byte("package auth\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err = Symbol(s, "example.com/shop/auth#Store")
+	if err != nil || info.Source != nil || !strings.Contains(info.Note, "has changed") {
+		t.Errorf("Symbol with its file cut short: %+v, %v", info, err)
 	}
 }

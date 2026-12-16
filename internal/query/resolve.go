@@ -56,7 +56,7 @@ func byModuleRelative(s *graph.Snapshot, name string) []int32 {
 // named store give two candidates.
 func byPackageName(s *graph.Snapshot, name string) []int32 {
 	pkg, rest, ok := strings.Cut(name, ".")
-	if !ok || strings.Contains(name, "#") {
+	if !ok {
 		return nil
 	}
 	var out []int32

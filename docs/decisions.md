@@ -195,8 +195,9 @@ offered to the owner as `internal/repocheck` rules.
 - Uses come from bodies and initializers, and also from the types named in signatures, fields, interface methods
   and type declarations (`func Parse(...) (*Token, error)` uses `Token`); receivers are excluded. This extends
   design.md's "walk the body", so "who uses `Token`" finds functions that only take or return one. They are
-  `other`: a separate `type_ref` kind changes no M1 answer, since callers and callees read only `call` and
-  `iface_call`. Revisit if step 9's eval shows agents need it.
+  `other`: a separate `type_ref` kind changes no M1 answer, since callers and callees never read a type mention
+  (of the `other` uses they read only value references to funcs and methods, step 6). Revisit if step 9's eval
+  shows agents need it.
 - `iface_call` is decided from the called method object (declared in an interface, or a type parameter's
   constraint), not from `Selections[sel].Recv()`: through an embedded interface field (`s.Get` on
   `struct{ auth.Store }`) the receiver is the struct, but the call dispatches through the interface.
@@ -305,8 +306,9 @@ working agreements.
   answer, several return the candidates. It never falls through to a vaguer tier to find a unique match.
 - `callers` includes value references (an `other` use whose target is a func or method, such as
   `mux.HandleFunc("/login", s.HandleLogin)`) by default, marked "as value"; `-calls-only` leaves them out.
-  `callees` includes them only with `-values`. Field reads and type mentions are in neither; general references
-  remain an open M1 decision.
+  `callees` includes them only with `-values`. A value reference to an interface method (`i.M`) is treated like
+  an interface call: callees follow its dispatch, and it is a caller (as value, via `I.M`) of each method it
+  dispatches to. Field reads and type mentions are in neither; general references remain an open M1 decision.
 - Callers or callees of something that is not a func or method is an error suggesting `symbol` /
   `implementations`.
 - Depth has no maximum: the walk is breadth-first and stops at the 50-result cap; default depth 1; a visited set
