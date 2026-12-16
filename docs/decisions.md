@@ -48,10 +48,11 @@ open (design.md § M1 open decisions).
 
 ## 2026-12-09 — M1 facts: symbols, uses, implements
 
-Uses carry `how` ∈ {`call`, `iface_call`, `other`}, with file and line, one row per use; edges with counts are
-derived when the Snapshot loads, not stored. `implements` and `dispatches_to` are computed in a global pass with
-`types.Implements`; empty interfaces are skipped. Calls into the standard library and dependencies are dropped and
-counted. Test files are not indexed in M1 (`Tests: false`).
+Uses carry `how` ∈ {`call`, `iface_call`, `other`}, with file and line, one row per use. The Snapshot keeps one
+edge per use too (step 6); counts per pair, such as M2's edge weights, are counted from them, not stored.
+`implements` and `dispatches_to` are computed in a global pass with `types.Implements`; empty interfaces are
+skipped. Calls into the standard library and dependencies are dropped and counted. Test files are not indexed in
+M1 (`Tests: false`).
 
 ## 2026-12-09 — Storage: one SQLite file, outside the repo
 
@@ -296,8 +297,9 @@ working agreements.
   `file`, `line` as int32, `how` as a byte), file paths interned. Implements and dispatch are CSR too. Only the
   edges queries read are loaded: calls, interface calls, and value references to funcs and methods.
   - *Rejected:* `[][]Edge` with a string file per edge (~2× the memory at scale; would be rewritten later).
-- Every ID that appears in a use gets a node, with or without a symbol row (`HasRow`), so edges into packages
-  that failed to load are kept.
+- Every ID a kept edge or a symbol's parent names gets a node, with or without a symbol row (`HasRow`), so edges
+  into packages that failed to load are kept. An `other` use whose target has no row is dropped with no node:
+  its kind is unknown, so it cannot be shown to be a value reference.
 - Names resolve in five exact, case-sensitive tiers, most specific first: full ID, ID without the module,
   `pkgname.Rest`, the part after `#`, the last name. The first tier with any match decides: one match is the
   answer, several return the candidates. It never falls through to a vaguer tier to find a unique match.

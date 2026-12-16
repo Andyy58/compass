@@ -31,15 +31,17 @@ The step's check (docs/design.md § Step 6): `compass callers MemStore.Get` → 
 `store` gives `graph` the rows one at a time, in the order the build needs, so the full row list and the
 Snapshot never exist together:
 
-1. `Meta`, then `Files` (sorted by path): the file table; every edge refers to a file by its index there.
+1. `Meta`, `Packages` (for the `pkgname.Rest` tier), then `Files` (sorted by path): the file table; every edge refers to a file by its index there.
 2. `Symbols` (sorted by ID): node *i* is the *i*-th symbol. Only what queries walk on is kept (below); signature
    and doc stay in SQLite and `Symbol` reads them for its one row.
 3. `Uses` sorted by `from_id`, `to_id`, `file`, `line` (the `uses_from` index): edges arrive grouped by source
-   node, so the outgoing array and its offsets fill in one pass. A `to_id` with no symbol row gets a node
-   numbered after the symbols, in scan order (deterministic). Incoming edges are then built from the outgoing
-   array by counting sort: one scan of SQLite, no temporary list.
-4. `Implements` sorted by `rel`, `from_id`, `to_id`: the same CSR build, both directions, for implements and for
-   dispatch.
+   node. Kept edges are appended in scan order, with a parallel array of source nodes (4 bytes an edge, dropped
+   after the build); when every source has a row, the scan order is node order and the appended array becomes
+   the outgoing CSR as it is, otherwise a counting sort regroups it into a new one. An ID with no symbol row
+   gets a node numbered after the symbols, in scan order (deterministic). Incoming edges are filled from the
+   outgoing array node by node. One scan of SQLite; no row list, only those temporary arrays.
+4. `Implements` sorted by `rel`, `from_id`, `to_id`: rows are buffered as node pairs (8 bytes a row), then
+   grouped by counting sort into CSR, both directions, for implements and for dispatch.
 
 Callbacks (`func(model.Use) error`), not iterators: an error stops the scan and comes back from the read, with no
 second value to check on every row. When step 7 stores body words, the Snapshot does not load them; `explore`
@@ -58,7 +60,8 @@ Snapshot
   out, in  CSR                 offsets []int32 (n+1), edges []Edge
   implOut, implIn, dispOut, dispIn   CSR of int32 node numbers
 
-Node  { ID string; Kind uint8; HasRow bool; Parent, Pkg, File int32; Start, End int32 }
+Node  { ID string; Kind model.Kind; HasRow bool; Parent, File int32; Start, End int32 }
+      (the package is the ID up to '#'; the name is the ID's tail; Kind is one of the model constants)
 Edge  { Other int32; File int32; Line int32; How uint8 }     16 bytes with padding
 ```
 
@@ -167,8 +170,10 @@ in commit 3:
 1. **Streamed read, no whole `model.Index`.** `store` streams rows to callbacks and `graph` builds as they come,
    so peak memory is the Snapshot, not the Snapshot plus every row. Rejected: `store.Read` returning a
    `model.Index` (simplest; holds every row and every string at once, ~2× the Snapshot at build time).
-2. **Every ID gets a node, row or not.** Uses may point at a symbol in a package that failed to load (rule 3).
-   Those IDs get a node with `HasRow = false`, so edges stay intact and output shows them by ID.
+2. **Every ID a kept edge or a parent names gets a node, row or not.** Uses may point at a symbol in a package
+   that failed to load (rule 3). Those IDs get a node with `HasRow = false`, so edges stay intact and output shows
+   them by ID. An `other` use whose target has no row is dropped with no node: its kind is unknown, so it cannot
+   be shown to be a value reference.
 3. **CSR from the start**: one flat edge array per direction with offsets, file paths interned (`int32`), edges
    16 bytes. Rejected: `[][]Edge` with a `string` file (a slice header per node and a string header per edge,
    ~2× the memory at scale).
@@ -222,3 +227,7 @@ import table).
 - 2026-12-14: plan drafted.
 - 2026-12-14: approved with changes (owner, relayed): streamed read, CSR with interned files, value references
   in callers, no depth maximum, cost section at 10–50× x/tools.
+- 2026-12-15: commit 1 built (store reader, graph Snapshot); waiting for review.
+- 2026-12-15: Codex review of commit 1 (correctness, scope, harness); fixes applied: rowless parents get
+  nodes, a missing index says to run compass index, Node.Name dropped, simpler CSR grouping, docs match the
+  build (temporary arrays, kept-edge nodes, per-use edges).

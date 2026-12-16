@@ -306,7 +306,7 @@ SELECT from_id, line, how FROM uses WHERE to_id = 'example.com/shop/auth#Parse';
 
 **Build:** `compass symbol`, `compass callers`, `compass callees`, `compass implementations` as plain Go functions over a `Snapshot`.
 
-**How it works:** at startup, `graph` streams the stored rows into a Snapshot, never holding every row at once: symbols numbered densely (sorted by ID; an ID with no row still gets a node), and for each one its outgoing and incoming uses as flat CSR arrays (one edge array per direction plus offsets; file paths interned as integers), plus implements and dispatch in both directions. Signatures, docs and body words stay in SQLite. Tools take the Snapshot as an argument and never read globals (M4 swaps it).
+**How it works:** at startup, `graph` streams the stored rows into a Snapshot, never holding every row at once: symbols numbered densely (sorted by ID; an ID a kept edge names still gets a node without a row), and for each one its outgoing and incoming uses as flat CSR arrays (one edge array per direction plus offsets; file paths interned as integers), plus implements and dispatch in both directions. Signatures, docs and body words stay in SQLite. Tools take the Snapshot as an argument and never read globals (M4 swaps it).
 
 | Tool | Lookup |
 |---|---|
