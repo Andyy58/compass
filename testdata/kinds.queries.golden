@@ -1,0 +1,33 @@
+$ compass callers Name.String
+callers of uses#Name.String (method, uses/uses.go:25)
+  uses#Run   uses/uses.go:62  (as value)
+  uses#Run   uses/uses.go:63
+  uses#Run   uses/uses.go:64,68  via uses#Stringer.String
+  uses#Show  uses/uses.go:52  via uses#Stringer.String
+
+$ compass callers -calls-only Name.String
+callers of uses#Name.String (method, uses/uses.go:25)
+  uses#Run   uses/uses.go:63
+  uses#Run   uses/uses.go:64,68  via uses#Stringer.String
+  uses#Show  uses/uses.go:52  via uses#Stringer.String
+
+$ compass callees Run
+callees of uses#Run (func, uses/uses.go:58)
+  uses#Gen              uses/uses.go:65,66
+  uses#Name.String      uses/uses.go:63
+  uses#Show             uses/uses.go:69
+  uses#Stringer.String  uses/uses.go:64,68  interface call → types#ID.String, uses#Name.String
+
+$ compass callees -values Run
+callees of uses#Run (func, uses/uses.go:58)
+  uses#Gen              uses/uses.go:65,66
+  uses#Name.String      uses/uses.go:62  (as value)
+  uses#Name.String      uses/uses.go:63
+  uses#Show             uses/uses.go:69
+  uses#Stringer.String  uses/uses.go:64,68  interface call → types#ID.String, uses#Name.String
+
+$ compass symbol inits.init@inits/a.go#2
+inits#init@inits/a.go#2 (func, inits/a.go:9)
+  // init runs second in this file.
+source:
+  9  func init() { order = append(order, "a2") }
