@@ -146,27 +146,27 @@ callers of uses#Name.String (method, uses/uses.go:…)
 ## Cost at scale
 
 Design for repositories much larger than x/tools (decisions.md, 2026-12-14). x/tools today: 9,428 symbols,
-57,579 uses. At 10–50× that is ~95k–470k symbols and ~0.6–2.9M uses. Estimates, to be replaced by measurements
-in commit 3:
+57,579 uses. At 10–50× that is ~95k–470k symbols and ~0.6–2.9M uses.
 
-| Part | Per item | 10× | 50× |
+**Measured on x/tools v0.52.0** (commit 3; Apple Silicon, warm cache, three runs agreeing):
+
+| | x/tools | 10× (scaled) | 50× (scaled) |
 |---|---|---|---|
-| Edges, out + in | 2 × 16 B per kept use (all uses counted, an upper bound) | ~18 MB | ~92 MB |
-| Nodes | ~100 B (ID text ~60 B + 40 B of fields) | ~10 MB | ~47 MB |
-| `byID`, `byQual`, `byLast` | ~40 B per entry each, keys share the ID text | ~11 MB | ~56 MB |
-| Implements, dispatch, offsets | small | ~2 MB | ~10 MB |
-| **Snapshot** | | **~40 MB** | **~200 MB** |
+| Kept edges (calls, interface calls, value references) | 11,068 of 57,579 uses | ~110k | ~550k |
+| `graph.Load` (read + build) | ~70 ms | ~0.7 s | ~3.5 s |
+| Snapshot retained after GC | 4.2 MB (~450 B a symbol, the name maps included) | ~42 MB | ~210 MB |
+| Allocated during the build (garbage, mostly scanned strings) | 30 MB | ~300 MB | ~1.5 GB |
+| `compass callers -depth 3` end to end | ~50 ms, 31 MB resident | | |
+| Callers of the biggest hub (228 callers), any depth | 25–60 µs, 50 shown, "35+ more" | | |
+| Callees of `packages.Load`, depth 1000 | ~30 µs, 50 shown, "7+ more" | | |
 
-- Not loading signature, doc and body words keeps nodes about a fifth of a full `model.Symbol` (~500 B with its
-  strings); at 50× that is ~190 MB saved.
-- If edges dominate in practice, `How` can move into the top bits of `Line` (12 B per edge, ~25% less); only on
-  measurement.
-- **Build time:** one scan of each table. Reading rows through the pure-Go driver is the cost; at an assumed
-  ~1M rows/s, ~0.6 s at 10× and ~3 s at 50×, the rest (numbering, counting sort) a few hundred ms. This is paid
-  at startup only: M3 and M4 update the Snapshot per package, not by reloading it. The measured rate on x/tools
-  replaces the assumption.
-- **Query time:** callers and callees at depth 1 read one CSR range, microseconds. A deep walk visits each node
-  once, so its worst case is the reachable graph: ~3M edges, tens of ms.
+- The estimate counted every use as an edge; only 19% are kept, so edges are small and nodes plus the three name
+  maps are most of the Snapshot. If memory at 50× matters, the name maps are the place to cut (they could be
+  sorted arrays searched by prefix), not the edges.
+- The build reads ~1M rows/s through the pure-Go driver, as assumed. Its garbage is short-lived: the whole
+  CLI peaked at 31 MB resident on x/tools while 30 MB was allocated.
+- Startup only: M3 and M4 update the Snapshot per package, not by reloading it. Queries stop after the level that
+  reaches the cap, so even depth 1000 from a hub is microseconds.
 
 ## Decisions
 
@@ -241,3 +241,8 @@ import table).
 - 2026-12-15: commits 1 and 2 committed (a3a1324, fe5dde2). Codex review of commit 2; fixes: an interface
   method value carries its dispatch in callees, a shortened file shows no source, numbered init IDs resolve at
   tier 3, simpler seeds and walk (no frontier at the last level, no re-sorts), docs.
+- 2026-12-15: commit 3 built: `render` (callers/callees as a tree by path, implementations, symbol), the four
+  `compass` subcommands, render goldens (`testdata/{shop,kinds}.queries.golden`), x/tools measurements above.
+  The step check passes from the terminal:
+  `compass callers -repo testdata/shop MemStore.Get` → `api#Server.HandleLogin  api/handler.go:23  via
+  auth#Store.Get`. Step done.
