@@ -16,7 +16,8 @@ compass eval    indexer + query, scored on data (never on rendered text)
 
 | Package | Owns | Never |
 |---|---|---|
-| `internal/model` | Plain data types shared by everything: `SymbolID`, `Symbol`, `Use`, `PackageFacts`, kinds | logic; any `go/*` analyzer type |
+| `internal/model` | Plain data types shared by everything: `SymbolID`, `Symbol`, `Use`, `SearchDoc`, `PackageFacts`, kinds | logic; any `go/*` analyzer type |
+| `internal/words` | Splitting text into search words (`Split`) and a search text into query words (`Query`), so documents and queries split by one rule | state beyond fixed word lists |
 | `internal/load` | Wraps `go/packages`: a folder and package list in, loaded packages with a status out | extraction, storage |
 | `internal/extract` | One loaded package and the module's package set in, its `PackageFacts` out. Pure: same input, same output | reading other packages' results; I/O |
 | `internal/link` | The global pass: implements and dispatch rows across all packages | per-package facts |
@@ -38,13 +39,14 @@ rules about them are under [Other enforced rules](#other-enforced-rules).
 
 ```imports
 model       →
+words       →
 load        → model
-extract     → model, load
+extract     → model, load, words
 link        → model, load, extract
 store       → model
 indexer     → model, load, extract, link, store
 graph       → model, store
-query       → model, graph, store
+query       → model, graph, store, words
 render      → model, query
 mcpserver   → model, graph, indexer, query, render
 eval        → model, graph, indexer, query, store
@@ -54,7 +56,7 @@ cmd/compass → *
 
 Why the shape matters:
 
-- `extract` sees only `model` and `load`, so it can run on one package with no database. M3 re-runs it on the
+- `extract` sees only `model`, `load` and `words`, so it can run on one package with no database. M3 re-runs it on the
   packages that changed.
 - `indexer` is the only package that knows the step order. M3 replaces its full rebuild with a partial update;
   the pipeline's order and wiring change nowhere else. M3's stored method sets (decisions.md, 2026-12-11) are new
@@ -70,7 +72,8 @@ These keep M3 (incremental) and M4 (live snapshot swap) possible. See [docs/desi
    and `link`; `model` cannot import `go/types` (*enforced*).
 2. **Each package's facts come from that package alone** and carry it (`symbols.pkg`, `uses.owner_pkg`). `implements` and
    `dispatches_to` rows are global: their table is always rewritten whole and has no `owner_pkg`.
-3. **Rows connect by ID string, with no foreign keys.** A use may point at an ID with no symbol row.
+3. **Rows connect by ID string, with no foreign keys.** A use may point at an ID with no symbol row. The one
+   exception is inside `store`: a search document's rowid is its symbol's `num` (decisions.md, 2026-12-16).
 4. **Output is deterministic.** Rows are sorted before writing, so indexing the same code twice gives the same
    `store.Dump` text (it leaves out the root, the time indexed and file modification times). Golden tests and
    M3's differential test depend on it.
