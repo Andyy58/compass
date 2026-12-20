@@ -326,3 +326,48 @@ working agreements.
   each deeper result under the one it was reached from (and, under an interface call, naming the
   implementation it was reached through); sites grouped by file; the cap as "… N more" / "… N+ more". Token
   budgets and the MCP form remain open (steps 7–8).
+
+## 2026-12-16 — Explore (M1 step 7)
+
+- The word splitter moves to a new leaf package, `internal/words`, with the query's word list beside it. `query`
+  may not import `extract`, and both must split text by one rule, or a search for `HandleLogin` misses
+  `handle login`.
+  - *Rejected:* the splitter in `model` (it holds data only); a copy in `query` (two rules drift).
+- Search documents are built in `extract` and travel in `PackageFacts.Docs`, so M3 rebuilds a package's documents
+  with its other facts.
+  - *Rejected:* building them in `store` at write time (logic in storage).
+- `type` symbols (other named types and aliases) get a document too. Nothing folds into it: only structs have
+  fields and only interfaces have interface methods, and a type's methods have documents of their own.
+- Every document column is `words.Split` output, signature and doc included, so `HandleLogin` written in a
+  comment is found by `handle login`. A field's or interface method's signature (name and type) and comment
+  are added to its parent's doc.
+  - *Rejected:* FTS5's tokenizer on the raw text (it indexes `HandleLogin` as one word, `handlelogin`).
+- `symbols_fts` is a contentless FTS5 table with `contentless_delete=1`: the inverted index only, a third of the
+  size (1.9 MB against 6.1 MB on x/tools), and a package's rows can still be deleted for M3. Nothing is displayed
+  from it. `Dump` prints each document's stored tokens from an `fts5vocab` instance table, so the goldens show
+  stemmed tokens (`expir`), which is what a query matches.
+  - *Rejected:* a normal FTS5 table with an ID column (text stored twice); external content pointing at
+    `symbols` (its columns are not the document's).
+- A document's rowid is `symbols.num`, a new `INTEGER PRIMARY KEY`; `id` becomes `TEXT NOT NULL UNIQUE`. `num`
+  is assigned by SQLite, never leaves `store`, and is left out of `Dump`.
+  - *Rejected:* linking to the implicit rowid of `symbols`. SQLite documents that `VACUUM` may renumber rowids
+    of a table with no `INTEGER PRIMARY KEY`, and an occasional `VACUUM` is allowed (2026-12-14). A test on
+    SQLite 3.54.0 did not renumber, so this is prevention, not a bug seen.
+- Stemming is `porter unicode61`: `explore` takes plain-English descriptions where word forms vary (`expired`
+  must find `Expires`), and it is built into SQLite. Known costs: it merges generate / generic / general, and
+  misses expiry / expired and handler / handle. It is applied at index time, so changing it rebuilds the search
+  table. Step 9's eval can compare it with no stemming.
+  - *Rejected:* no stemming (`expired` misses `Expires`); trigram (bigger and noisier; agents have grep for
+    substrings); Snowball or a lemmatizer (not built into SQLite).
+- Stopwords are a small fixed English list in `words`, applied to the query only. Documents keep every word
+  (about 0.27 MB on x/tools), so the list can change without re-indexing. Without it, "login fails when the
+  token is expired" ranks `ErrNotFound` first on `shop`. Repeated query words are dropped, keeping the order
+  they first appear in. A query of only stopwords uses all its words, still without repeats.
+- Results are in rank order, not grouped by file as the design first said: grouping reorders the ranking the
+  eval measures, and 20 results rarely share files.
+- A result is stale when its file is gone, or its size or modification time differs from the `files` row and
+  its hash then differs too. A stale result is marked and shows no source. `symbol` gets the same mark, which
+  replaces "no freshness check until step 7" (2026-12-14).
+  - *Rejected:* modification time alone (a checkout or `touch` marks everything stale); hashing every result's
+    file on every query (20 file reads where 20 `stat` calls do).
+- The schema doc is generated from `store/schema.go` with a check, before the schema version goes to 3.
