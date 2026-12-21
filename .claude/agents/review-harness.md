@@ -1,7 +1,6 @@
 ---
 name: review-harness
 description: Pre-PR reviewer for compass. Checks that the docs and doc comments still describe the code after a branch's changes - doc.go contracts, decisions, design rules, tech debt, gotchas - and that the code is easy for an agent to navigate. Spawned with fresh context by the lead agent before a pull request is opened (AGENTS.md § Review before the PR).
-tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
 

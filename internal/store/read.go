@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/andyy58/compass/internal/model"
 )
 
-// Reader reads one version of the index, row by row, for building the in-memory graph: it streams each table to
+// Reader reads one version of the index for a query or graph build. For the graph it streams each table to
 // a callback in a fixed order and never returns a whole table, so its caller can build as rows arrive without
 // holding them all (decisions.md, 2026-12-14). Everything it reads comes from one read transaction, so a write
 // running meanwhile is seen whole or not at all. Close it promptly: a checkpoint cannot pass an open reader.
@@ -42,15 +44,9 @@ func OpenReader(path string) (*Reader, error) {
 		return nil, fmt.Errorf("store: read %s: %w", path, err)
 	}
 	r := &Reader{path: path, db: db, tx: tx}
-	var version string
-	if err := tx.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&version); err != nil {
+	if err := checkVersion(tx, path); err != nil {
 		r.Close()
-		return nil, fmt.Errorf("store: %s is not a compass index: %w", path, err)
-	}
-	if version != strconv.Itoa(SchemaVersion) {
-		r.Close()
-		return nil, fmt.Errorf("store: %s has schema version %s, this compass reads %d: run compass index",
-			path, version, SchemaVersion)
+		return nil, err
 	}
 	return r, nil
 }
@@ -97,8 +93,8 @@ func (r *Reader) Packages(fn func(model.Package) error) error {
 		})
 }
 
-// Symbols calls fn with every symbol, sorted by ID, without its signature, doc and hash: those are read for
-// one symbol at a time, by the query that shows them, and are most of a row's bytes.
+// Symbols calls fn with every symbol in ID order, omitting signature, doc and hash to keep the graph small.
+// ReadSymbol retrieves those columns for one declaration and Search retrieves them for each ranked hit.
 func (r *Reader) Symbols(fn func(model.Symbol) error) error {
 	return r.each("symbols", `SELECT id, kind, name, parent, pkg, file, start_line, end_line
 		FROM symbols ORDER BY id`,
@@ -138,10 +134,10 @@ func (r *Reader) Implements(fn func(model.Implements) error) error {
 		})
 }
 
-// each runs query and calls scan once per row. An error from scan, and so from the caller's callback, stops the
+// each runs query with args and calls scan once per row. An error from scan, and so from the caller's callback, stops the
 // scan and is returned with the table named.
-func (r *Reader) each(table, query string, scan func(*sql.Rows) error) error {
-	rows, err := r.tx.Query(query)
+func (r *Reader) each(table, query string, scan func(*sql.Rows) error, args ...any) error {
+	rows, err := r.tx.Query(query, args...)
 	if err != nil {
 		return fmt.Errorf("store: read %s of %s: %w", table, r.path, err)
 	}
@@ -159,21 +155,58 @@ func (r *Reader) each(table, query string, scan func(*sql.Rows) error) error {
 
 // ReadSymbol returns the full row of the symbol id (signature, doc and hash included), and false if there is
 // none. It is for showing one symbol, not for walking: the Snapshot leaves these columns in SQLite.
-func ReadSymbol(path string, id model.SymbolID) (model.Symbol, bool, error) {
-	db, err := openReadOnly(path)
-	if err != nil {
-		return model.Symbol{}, false, err
-	}
-	defer db.Close()
+func (r *Reader) ReadSymbol(id model.SymbolID) (model.Symbol, bool, error) {
 	s := model.Symbol{ID: id}
-	err = db.QueryRow(`SELECT kind, name, parent, pkg, file, start_line, end_line, signature, doc, hash
+	err := r.tx.QueryRow(`SELECT kind, name, parent, pkg, file, start_line, end_line, signature, doc, hash
 		FROM symbols WHERE id = ?`, string(id)).Scan(&s.Kind, &s.Name, &s.Parent, &s.Pkg, &s.File, &s.StartLine,
 		&s.EndLine, &s.Signature, &s.Doc, &s.Hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Symbol{}, false, nil
 	}
 	if err != nil {
-		return model.Symbol{}, false, fmt.Errorf("store: read symbol %s of %s: %w", id, path, err)
+		return model.Symbol{}, false, fmt.Errorf("store: read symbol %s of %s: %w", id, r.path, err)
 	}
 	return s, true, nil
+}
+
+// ReadFiles returns the stored rows of the given files (paths relative to the repo root), keyed by path. A
+// path with no row is left out. It is for checking whether results are stale; it reads inside one read
+// transaction, after the schema version check (OpenReader).
+func (r *Reader) ReadFiles(files []string) (map[string]model.File, error) {
+	out := map[string]model.File{}
+	scan := func(rows *sql.Rows) error {
+		var f model.File
+		if err := rows.Scan(&f.Path, &f.Pkg, &f.Hash, &f.Size, &f.MTime); err != nil {
+			return err
+		}
+		out[f.Path] = f
+		return nil
+	}
+	// Keep each IN list below SQLite's parameter limit even for a large explore -n.
+	for batch := range slices.Chunk(files, 1000) {
+		args := make([]any, len(batch))
+		for i, path := range batch {
+			args[i] = path
+		}
+		q := `SELECT path, pkg, hash, size, mtime FROM files WHERE path IN (?` +
+			strings.Repeat(", ?", len(batch)-1) + `)`
+		if err := r.each("files", q, scan, args...); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// checkVersion refuses a database that is not an index, and an index written with another schema version with
+// a message saying to run compass index. It runs inside the read transaction the reads that follow use.
+func checkVersion(tx *sql.Tx, path string) error {
+	var version string
+	if err := tx.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&version); err != nil {
+		return fmt.Errorf("store: %s is not a compass index: %w", path, err)
+	}
+	if version != strconv.Itoa(SchemaVersion) {
+		return fmt.Errorf("store: %s has schema version %s, this compass reads %d: run compass index",
+			path, version, SchemaVersion)
+	}
+	return nil
 }

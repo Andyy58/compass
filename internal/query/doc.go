@@ -13,5 +13,7 @@
 //     (Calls.MoreAtLeast): it costs every level up to and including that one, which may be thousands of hits
 //     to return 50, plus the probe, never the whole reachable graph past it.
 //   - Results carry full IDs, never Snapshot node numbers: those mean nothing outside one Snapshot.
-//   - Columns the Snapshot leaves in SQLite (signature, doc) are read through store for the one symbol shown.
+//   - Columns the Snapshot leaves in SQLite (signature, doc) are read through store for Symbol and Explore.
+//   - Read declarations and file facts through the same store.Reader. Close it before reading source.
+//   - Check each file once per query. Stale hits keep indexed metadata and omit source.
 package query

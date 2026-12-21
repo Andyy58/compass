@@ -270,7 +270,7 @@ offered to the owner as `internal/repocheck` rules.
   `--index` overrides it.
 - One symbol row per ID. Code that does not compile can declare one ID twice (a field and a method of one name,
   common while a field becomes a getter; an interface method written twice); `extract` keeps the first in file
-  order and drops the second with its uses, rather than failing the whole index on the primary key.
+  order and drops the second with its uses, rather than failing the whole index on the uniqueness of `symbols.id`.
 - A file's modification time is recorded only when it is older than the start of the load; otherwise it is 0
   (unknown). go/packages reads the bytes before compass can stat the file, so a save in between would pair a new
   time with old bytes, and M3 would take the file as unchanged. A file go/packages did not parse is stat'ed and
@@ -320,9 +320,66 @@ working agreements.
   level remains (depth reached or an empty frontier). Otherwise the next level is probed up to its first new
   hit; finding one adds it to N and prints "… N+ more". A "+" appears only when more hits are known to exist.
   A level with no new hit ends the walk, since the walk only goes on from new hits.
-- `render` gets its first code in this step. No freshness check until step 7. `symbol` reads source from disk;
-  a missing or shorter file gives the row and a note, no source.
+- `render` gets its first code in this step. `symbol` reads source from disk under the freshness rule below
+  (2026-12-16).
 - Output (settled in commit 3, the goldens show it): IDs without the module path; callers and callees as a tree,
   each deeper result under the one it was reached from (and, under an interface call, naming the
-  implementation it was reached through); sites grouped by file; the cap as "… N more" / "… N+ more". Token
-  budgets and the MCP form remain open (steps 7–8).
+  implementation it was reached through); sites grouped by file; the cap as "… N more" / "… N+ more". The MCP
+  form and its budgets remain open (step 8).
+
+## 2026-12-16 — Explore (M1 step 7)
+
+- The word splitter moves to a new leaf package, `internal/words`, with the query's word list beside it. `query`
+  may not import `extract`, and both must split text by one rule, or a search for `HandleLogin` misses
+  `handle login`.
+  - *Rejected:* the splitter in `model` (it holds data only); a copy in `query` (two rules drift).
+- Search documents are built in `extract` and travel in `PackageFacts.Docs`, so M3 rebuilds a package's documents
+  with its other facts.
+  - *Rejected:* building them in `store` at write time (logic in storage).
+- `type` symbols (other named types and aliases) get a document too. Nothing folds into it: only structs have
+  fields and only interfaces have interface methods, and a type's methods have documents of their own.
+- Every document column is `words.Split` output, signature and doc included, so `HandleLogin` written in a
+  comment is found by `handle login`. A field's or interface method's signature (name and type) and comment
+  are added to its parent's doc.
+  - *Rejected:* FTS5's tokenizer on the raw text (it indexes `HandleLogin` as one word, `handlelogin`).
+- `symbols_fts` is a contentless FTS5 table with `contentless_delete=1`: the inverted index only, a third of the
+  size (1.9 MB against 6.1 MB on x/tools), and a package's rows can still be deleted for M3. Nothing is displayed
+  from it. `Dump` prints each document's stored tokens from an `fts5vocab` instance table, so the goldens show
+  stemmed tokens (`expir`), which is what a query matches.
+  - *Rejected:* a normal FTS5 table with an ID column (text stored twice); external content pointing at
+    `symbols` (its columns are not the document's).
+- A document's rowid is `symbols.num`, a new `INTEGER PRIMARY KEY`; `id` becomes `TEXT NOT NULL UNIQUE`. `num`
+  is assigned by SQLite, never leaves `store`, and is left out of `Dump`.
+  - *Rejected:* linking to the implicit rowid of `symbols`. SQLite documents that `VACUUM` may renumber rowids
+    of a table with no `INTEGER PRIMARY KEY`, and an occasional `VACUUM` is allowed (2026-12-14). A test on
+    SQLite 3.54.0 did not renumber, so this is prevention, not a bug seen.
+- Stemming is `porter unicode61`: `explore` takes plain-English descriptions where word forms vary (`expired`
+  must find `Expires`), and it is built into SQLite. Known costs: it merges generate / generic / general, and
+  misses expiry / expired and handler / handle. It is applied at index time, so changing it rebuilds the search
+  table. Step 9's eval can compare it with no stemming.
+  - *Rejected:* no stemming (`expired` misses `Expires`); trigram (bigger and noisier; agents have grep for
+    substrings); Snowball or a lemmatizer (not built into SQLite).
+- Stopwords are a small fixed English list in `words`, applied to the query only. Documents keep every word
+  (about 0.27 MB on x/tools), so the list can change without re-indexing. Without it, "login fails when the
+  token is expired" ranks `ErrNotFound` first on `shop`. Repeated query words are dropped, keeping the order
+  they first appear in. A query of only stopwords uses all its words, still without repeats.
+- Results are in rank order, not grouped by file as the design first said: grouping reorders the ranking the
+  eval measures, and 20 results rarely share files.
+- The terminal takes up to 20 hits (`-n`) and budgets 2,000 estimated tokens (`-budget`) by default.
+  Each token allows four Unicode characters, including the heading, separators and omitted count.
+  A hit whose source does not fit gets one line. When a line no longer fits, "… N more" counts the rest.
+  Omit the heading if necessary to fit the count. If the count itself cannot fit, print "…".
+- `symbol` and `explore` hash the bytes they use for source so an editor save between checking and reading
+  cannot substitute different lines. For files without source in the result, matching size and known mtime
+  skip the read. Otherwise the hash decides. Missing files, failed checks and hash mismatches mark hits
+  stale and suppress source.
+  - *Rejected:* mtime alone (a checkout or `touch` marks everything stale) and reading every hit's file
+    even when metadata suffices.
+- The schema doc is generated from `store/schema.go` with a check, before the schema version goes to 3.
+
+## 2026-12-20 — Launch Claude Code reviewers with their named agents
+
+Use `claude --agent <reviewer-name>` for each Claude Code review, including ad hoc reviews. Each session
+loads its own instructions and inherits the available tools. A fixed tool list previously excluded Bash,
+preventing reviewers from inspecting the diff or running focused tests. Normal permissions still apply,
+and reviewers leave repository files untouched.

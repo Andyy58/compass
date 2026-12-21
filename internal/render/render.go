@@ -137,16 +137,7 @@ func Implementations(w io.Writer, module string, i query.Impls) error {
 func Symbol(w io.Writer, module string, info query.SymbolInfo) error {
 	b := &strings.Builder{}
 	s := info.Symbol
-	lines := strconv.Itoa(s.StartLine)
-	if s.EndLine > s.StartLine {
-		lines += "-" + strconv.Itoa(s.EndLine)
-	}
-	fmt.Fprintf(b, "%s (%s, %s:%s)\n", short(module, s.ID), s.Kind, s.File, lines)
-	if s.Doc != "" {
-		for _, line := range strings.Split(strings.TrimRight(s.Doc, "\n"), "\n") {
-			fmt.Fprintf(b, "  // %s\n", line)
-		}
-	}
+	writeDeclaration(b, module, s, info.Stale)
 	if len(info.Members) > 0 {
 		b.WriteString("members:\n")
 		kind := 0
@@ -167,13 +158,34 @@ func Symbol(w io.Writer, module string, info query.SymbolInfo) error {
 	}
 	if len(info.Source) > 0 {
 		b.WriteString("source:\n")
-		width := len(strconv.Itoa(s.StartLine + len(info.Source) - 1))
-		for k, line := range info.Source {
-			fmt.Fprintf(b, "  %*d  %s\n", width, s.StartLine+k, line)
-		}
+		writeSource(b, s.StartLine, info.Source)
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+func writeDeclaration(b *strings.Builder, module string, s model.Symbol, stale bool) {
+	lines := strconv.Itoa(s.StartLine)
+	if s.EndLine > s.StartLine {
+		lines += "-" + strconv.Itoa(s.EndLine)
+	}
+	fmt.Fprintf(b, "%s (%s, %s:%s)", short(module, s.ID), s.Kind, s.File, lines)
+	if stale {
+		b.WriteString("  [stale]")
+	}
+	b.WriteByte('\n')
+	if s.Doc != "" {
+		for _, line := range strings.Split(strings.TrimRight(s.Doc, "\n"), "\n") {
+			fmt.Fprintf(b, "  // %s\n", line)
+		}
+	}
+}
+
+func writeSource(b *strings.Builder, start int, source []string) {
+	width := len(strconv.Itoa(start + len(source) - 1))
+	for k, line := range source {
+		fmt.Fprintf(b, "  %*d  %s\n", width, start+k, line)
+	}
 }
 
 // row is one result line: an indented ID, then the rest in a column aligned across the rows.

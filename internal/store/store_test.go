@@ -31,6 +31,9 @@ func sample() model.Index {
 					File: "a/a.go", StartLine: 3, EndLine: 3, Signature: "type I interface", Doc: "I is it.\nTwo lines.", Hash: "h1"},
 				{ID: "example.com/m/a#I.M", Kind: model.KindIfaceMethod, Name: "M", Parent: "example.com/m/a#I",
 					Pkg: "example.com/m/a", File: "a/a.go", StartLine: 3, EndLine: 3, Signature: "M()", Hash: "h2"},
+			}, Docs: []model.SearchDoc{
+				{ID: "example.com/m/a#I", NameWords: "i", PathWords: "a a", Signature: "type i interface",
+					Doc: "i is it two lines m"},
 			}},
 			{Package: "example.com/m/b", Symbols: []model.Symbol{
 				{ID: "example.com/m/b#T.M", Kind: model.KindMethod, Name: "M", Parent: "example.com/m/b#T",
@@ -38,6 +41,9 @@ func sample() model.Index {
 			}, Uses: []model.Use{
 				{From: "example.com/m/b#T.M", To: "example.com/m/a#I", File: "b/b.go", Line: 5, How: model.HowOther},
 				{From: "example.com/m/b#T.M", To: "example.com/m/a#I", File: "b/b.go", Line: 5, How: model.HowOther},
+			}, Docs: []model.SearchDoc{
+				{ID: "example.com/m/b#T.M", NameWords: "t m", PathWords: "b b", Signature: "func t m",
+					BodyWords: "expired tokens expires"},
 			}},
 		},
 		Implements: []model.Implements{
@@ -49,7 +55,7 @@ func sample() model.Index {
 
 const sampleDump = `== meta
 module | example.com/m
-schema_version | 2
+schema_version | 3
 == packages
 example.com/m/a | a | a | ok | []
 example.com/m/b | b | b | type_errors | ["b/b.go:3:2: undefined: x"]
@@ -66,6 +72,9 @@ example.com/m/b#T.M | example.com/m/a#I | b/b.go | 5 | other | example.com/m/b
 == implements
 dispatches_to | example.com/m/a#I.M | example.com/m/b#T.M
 implements | example.com/m/b#T | example.com/m/a#I
+== symbols_fts
+example.com/m/a#I | i | a a | type i interfac | i is it two line m | 
+example.com/m/b#T.M | t m | b b | func t m |  | expir token expir
 `
 
 func dump(t *testing.T, path string) string {
@@ -153,13 +162,17 @@ func TestRemovedPackage(t *testing.T) {
 	}
 }
 
-// TestReplacePackage checks M3's update: replacing one package's rows in place gives the same dump as writing
-// the whole changed index.
+// TestReplacePackage checks M3's update: replacing packages' rows in place gives the same dump as writing the
+// whole changed index, and leaves no search document without its symbol. Package a is replaced too: its
+// symbols' nums come first, so new rows cannot reuse them and a leftover document would show.
 func TestReplacePackage(t *testing.T) {
 	changed := sample()
 	b := &changed.Facts[1]
 	b.Symbols[0].EndLine = 7
 	b.Uses = b.Uses[:1]
+	b.Docs[0].BodyWords = "valid" // the old document must go, not stay beside the new one
+	a := &changed.Facts[0]
+	a.Docs[0].Doc = "renamed"
 	path := filepath.Join(t.TempDir(), "index.db")
 	want := filepath.Join(t.TempDir(), "index.db")
 	if err := Write(path, sample()); err != nil {
@@ -181,14 +194,20 @@ func TestReplacePackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := replacePackage(tx, *b); err != nil {
-		t.Fatal(err)
+	for _, pf := range []model.PackageFacts{*a, *b} {
+		if err := replacePackage(tx, pf); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if got, w := dump(t, path), dump(t, want); got != w {
+	got := dump(t, path)
+	if w := dump(t, want); got != w {
 		t.Errorf("after replacePackage:\n%s\nwant:\n%s", got, w)
+	}
+	if strings.Contains(got, "\n#") {
+		t.Errorf("after replacePackage, a search document has no symbol (a #<rowid> line):\n%s", got)
 	}
 }
 

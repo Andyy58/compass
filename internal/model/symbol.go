@@ -42,7 +42,7 @@ type Symbol struct {
 	// BodyWords is the words of the body (a function's block, a var or const's value): identifiers, string
 	// literals and comments, split and lowercased, space-joined in source order with repeats kept (they weigh
 	// in BM25). Dropped: err, nil, true, false, single letters and digit-only words. "" if there is no body.
-	// It goes to the search table (step 7), not the symbols table; until then it is not stored.
+	// It is stored only in the symbol's search document (SearchDoc.BodyWords), not in the symbols table.
 	BodyWords string
 }
 
@@ -65,13 +65,26 @@ type Use struct {
 	How  How
 }
 
-// PackageFacts is everything extracted from one package, labelled with that package. Search documents join it
-// in step 7.
+// PackageFacts is everything extracted from one package, labelled with that package.
 type PackageFacts struct {
-	Package      string   // import path of the package the facts came from
-	Symbols      []Symbol // sorted by ID
-	Uses         []Use    // sorted by From, File, Line, To, How; one row per occurrence, so rows may repeat
-	ExternalUses int      // references to symbols outside the module, dropped rather than stored
+	Package      string      // import path of the package the facts came from
+	Symbols      []Symbol    // sorted by ID
+	Uses         []Use       // sorted by From, File, Line, To, How; one row per occurrence, so rows may repeat
+	Docs         []SearchDoc // sorted by ID; one per symbol that gets a document
+	ExternalUses int         // references to symbols outside the module, dropped rather than stored
+}
+
+// SearchDoc is the text keyword search matches one symbol by (docs/design.md § Search documents). Funcs,
+// methods, structs, interfaces, other named types, vars and consts get one; fields and interface methods do
+// not, their signatures and comments are in their parent's Doc. Every column is words.Split output, space-joined:
+// it is indexed, never displayed.
+type SearchDoc struct {
+	ID        SymbolID // the symbol the document is for
+	NameWords string   // the name with its parent type's: "token valid"
+	PathWords string   // the package path minus the module prefix (its directory), and the file base name: "auth token"
+	Signature string   // the signature's words: "func t token valid now int64 bool"
+	Doc       string   // the doc comment's words, then each field's or interface method's signature and comment
+	BodyWords string   // Symbol.BodyWords
 }
 
 // Rel says what an Implements row relates.

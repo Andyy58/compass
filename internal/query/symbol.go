@@ -1,34 +1,45 @@
 package query
 
 import (
-	"bufio"
+	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/andyy58/compass/internal/graph"
 	"github.com/andyy58/compass/internal/model"
 	"github.com/andyy58/compass/internal/store"
 )
 
-// Symbol returns, for a full ID with a row (*NotFoundError otherwise), id's full row (signature and doc are read from the index, which the Snapshot does not hold),
-// its members, and its source lines read from disk now. A file that is gone, unreadable or shorter than the
-// declaration gives no source and a Note, not an error: source is not stored (design.md § The data).
+// Symbol returns the indexed row and members for a full ID (*NotFoundError without a row).
+// When the file has changed or source cannot be read, Note explains why source is omitted.
 func Symbol(s *graph.Snapshot, id model.SymbolID) (SymbolInfo, error) {
 	x, ok := s.Lookup(id)
 	if !ok || !s.Node(x).HasRow {
 		return SymbolInfo{}, &NotFoundError{Name: string(id)}
 	}
-	row, ok, err := store.ReadSymbol(s.IndexPath, id)
+	r, err := store.OpenReader(s.IndexPath)
 	if err != nil {
 		return SymbolInfo{}, err
 	}
+	row, ok, err := r.ReadSymbol(id)
+	if err != nil {
+		r.Close()
+		return SymbolInfo{}, err
+	}
 	if !ok {
+		r.Close()
 		return SymbolInfo{}, fmt.Errorf("%s is in the snapshot but not in %s: the index changed; reload", id,
 			s.IndexPath)
 	}
-	info := SymbolInfo{Symbol: row, Members: refs(s, members(s, x))}
-	info.Source, info.Note = source(filepath.Join(s.Root, filepath.FromSlash(row.File)), row.StartLine, row.EndLine)
+	files, err := r.ReadFiles([]string{row.File})
+	r.Close()
+	if err != nil {
+		return SymbolInfo{}, err
+	}
+	f := checkFile(s.Root, files[row.File], true)
+	info := SymbolInfo{Symbol: row, Members: refs(s, members(s, x)), Stale: f.note != "", Note: f.note}
+	if !info.Stale {
+		info.Source, info.Note = source(f.data, row.StartLine, row.EndLine)
+	}
 	return info, nil
 }
 
@@ -48,31 +59,22 @@ func members(s *graph.Snapshot, x int32) []int32 {
 	return out
 }
 
-// source reads lines start..end of path. It returns nil and a note when it cannot read all of them: a shorter
-// file has changed since indexing, so its lines may not be this declaration.
-func source(path string, start, end int) ([]string, string) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Sprintf("source not shown: %v", err)
-	}
-	defer f.Close()
+// source returns the inclusive, one-based line range from the verified bytes.
+// Copy only the selected lines so the result does not retain the entire file.
+func source(data []byte, start, end int) ([]string, string) {
 	var lines []string
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	for n := 1; n <= end && sc.Scan(); n++ {
+	n := 0
+	for line := range bytes.Lines(data) {
+		n++
 		if n >= start {
-			lines = append(lines, sc.Text())
+			line = bytes.TrimSuffix(line, []byte("\n"))
+			lines = append(lines, string(bytes.TrimSuffix(line, []byte("\r"))))
+		}
+		if n == end {
+			return lines, ""
 		}
 	}
-	if err := sc.Err(); err != nil {
-		return nil, fmt.Sprintf("source not shown: %v", err)
-	}
-	if len(lines) < end-start+1 {
-		// The file changed since it was indexed: the lines there may not be this declaration at all.
-		return nil, fmt.Sprintf("source not shown: the file has changed since it was indexed (%d of %d lines)",
-			len(lines), end-start+1)
-	}
-	return lines, ""
+	return nil, "source not shown: indexed lines outside file"
 }
 
 // Implementations answers, for a full ID with a row (*NotFoundError otherwise), by id's kind: an interface gives the types implementing it; a struct or other named
