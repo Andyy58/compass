@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -92,8 +93,8 @@ func (r *Reader) Packages(fn func(model.Package) error) error {
 		})
 }
 
-// Symbols calls fn with every symbol, sorted by ID, without its signature, doc and hash: those are read for
-// one symbol at a time, by the query that shows them, and are most of a row's bytes.
+// Symbols calls fn with every symbol in ID order, omitting signature, doc and hash to keep the graph small.
+// ReadSymbol retrieves those columns for one declaration and Search retrieves them for each ranked hit.
 func (r *Reader) Symbols(fn func(model.Symbol) error) error {
 	return r.each("symbols", `SELECT id, kind, name, parent, pkg, file, start_line, end_line
 		FROM symbols ORDER BY id`,
@@ -173,24 +174,25 @@ func (r *Reader) ReadSymbol(id model.SymbolID) (model.Symbol, bool, error) {
 // transaction, after the schema version check (OpenReader).
 func (r *Reader) ReadFiles(files []string) (map[string]model.File, error) {
 	out := map[string]model.File{}
-	if len(files) == 0 {
-		return out, nil
-	}
-	args := make([]any, len(files))
-	for i, f := range files {
-		args[i] = f
-	}
-	err := r.each("files", `SELECT path, pkg, hash, size, mtime FROM files WHERE path IN (?`+
-		strings.Repeat(", ?", len(files)-1)+`)`, func(rows *sql.Rows) error {
+	scan := func(rows *sql.Rows) error {
 		var f model.File
 		if err := rows.Scan(&f.Path, &f.Pkg, &f.Hash, &f.Size, &f.MTime); err != nil {
 			return err
 		}
 		out[f.Path] = f
 		return nil
-	}, args...)
-	if err != nil {
-		return nil, err
+	}
+	// Keep each IN list below SQLite's parameter limit even for a large explore -n.
+	for batch := range slices.Chunk(files, 1000) {
+		args := make([]any, len(batch))
+		for i, path := range batch {
+			args[i] = path
+		}
+		q := `SELECT path, pkg, hash, size, mtime FROM files WHERE path IN (?` +
+			strings.Repeat(", ?", len(batch)-1) + `)`
+		if err := r.each("files", q, scan, args...); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

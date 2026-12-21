@@ -348,13 +348,14 @@ Depth: default 1, no maximum; the walk is breadth-first and stops after the leve
 5. finish   mark stale results; read source from disk for the top few that are not stale
 6. format   in rank order (not grouped by file) until the token budget (2,000 tokens, estimated as
             characters ÷ 4) is full: full source for the top few, one line of signature + doc for
-            the rest, then "… N more"
+            the rest, then "… N more" (just "…" if even the count cannot fit).
+            Omit the heading if it would leave no room for the count.
 ```
 
-**Stale:** a result is stale when its file is gone, or the file's size or modification time differs from the
-`files` row and its hash then differs too (a `touch` alone is not stale). A stale result keeps its stored
-signature and doc, is marked `[stale]`, and shows no source, since its lines may have moved. `symbol` marks stale
-symbols the same way. See decisions.md, 2026-12-16.
+**Freshness.** `symbol` and `explore` verify the exact bytes used for source against the indexed file hash.
+For files that need no source, matching size and known modification time are enough. Otherwise the hash
+decides, so a `touch` alone is harmless. A missing file, failed verification or hash mismatch marks the
+result `[stale]`. It keeps its indexed signature and doc and omits source because the lines may have moved.
 
 **Check:** `explore "expired token"` ranks `Token.Valid` first.
 
@@ -396,7 +397,7 @@ write per-task rows + averages + config hash
   (decided 2026-12-13: only module interfaces).
 - External callees: drop and count (M1) vs stub nodes later.
 - Token budgets and the output of the MCP tools. The terminal form is settled for the structural queries
-  (decisions.md, 2026-12-14, step 6) and for `explore` (2026-12-16, step 7; its exact text settles when built).
+  (decisions.md, 2026-12-14, step 6) and for `explore` (2026-12-16, step 7; see `testdata/shop.queries.golden`).
 - Symbol ID edge cases: generics (`Origin()`), multiple `init` per package.
 
 ---

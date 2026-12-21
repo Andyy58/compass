@@ -39,6 +39,9 @@ to do instead.
 
 ## SQLite and FTS5
 
+- Binding 32,767 file paths in one `IN` list failed with `too many SQL variables` in the bundled driver.
+  `Reader.ReadFiles` batches paths within one read transaction so every batch sees the same index version.
+
 - The default tokenizer does not split identifiers: `HandleLogin` is one word. Store a pre-split copy
   (`handle login`).
 - Space-separated query terms are combined with AND. Build the query ourselves: lowercase, drop stopwords, join

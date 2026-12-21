@@ -1,6 +1,6 @@
 # M1 step 7 — Explore
 
-**Status: approved 2026-12-16** by the owner, all decisions as recommended, with two changes: `symbols` gets an
+**Status: done 2026-12-20.** Approved 2026-12-16 by the owner, all decisions as recommended, with two changes: `symbols` gets an
 explicit integer key for the search table to link to (decision 3), and porter stemming is recorded as decision 9.
 
 ## Goal
@@ -15,7 +15,7 @@ The step's check (docs/design.md § Step 7): `explore "expired token"` ranks `To
 function backs the MCP tool in step 8 and is what the eval scores in step 9. M1's `explore` is keyword search
 only (FTS5, BM25); M2 adds vectors and graph expansion behind the same function.
 
-## What gets built
+## What was built
 
 | Where | What |
 |---|---|
@@ -95,7 +95,7 @@ Explore(s *graph.Snapshot, text string, opts ExploreOptions) (Explored, error)
             "Login fails when the token is expired" → login fails token expired
             "HandleLogin" → handle login
             Each word is quoted and joined with OR. If every word is a stopword, all of them are used.
-2. find     store.Search: MATCH, ORDER BY bm25(symbols_fts, 5, 1, 2, 3, 1), then ID; top Limit (default 20).
+2. find     store.Reader.Search: MATCH, ORDER BY bm25(symbols_fts, 5, 1, 2, 3, 1), then ID; top Limit (default 20).
             Returns each hit's full symbol row and score in one statement (join by rowid).
 3. combine  pass-through (M2)
 4. expand   pass-through (M2)
@@ -106,15 +106,16 @@ Explore(s *graph.Snapshot, text string, opts ExploreOptions) (Explored, error)
 Source []string }`. The Snapshot is passed for `IndexPath` and `Root` now and for M2's expansion later; nothing
 new is loaded into it (body words stay in SQLite, decisions.md 2026-12-14).
 
-**Stale:** a file is stale when it differs from what was indexed: gone, or its size or modification time differs
-from the `files` row and its hash then differs too (a `touch` alone is not stale). A stale hit keeps its stored
-signature and doc, is marked, and gets no source from disk, since its lines may have moved (the same rule step 6
-uses for a shortened file). `Symbol` gets the same mark, which closes the step 6 note "no freshness check until
-step 7". Only the files of the hits are checked, at most 20 `stat` calls a query.
+**Freshness.** `Explore` checks each distinct hit file once (up to 20 by default).
+It and `Symbol` verify the bytes used for source
+against the indexed file hash. For other files, matching size and known mtime skip the read. Otherwise
+the hash decides. A missing file, failed check or hash mismatch marks a hit stale. It keeps its signature
+and doc but loses source because the line numbers may have changed.
 
 ### Output (render)
 
-Best-first, in rank order. Full source for the top hits while the budget allows, then one line each:
+The original sketch below shows rank order and the fallback to summaries. The exact output is in
+`testdata/shop.queries.golden`.
 
 ```
 $ compass explore "expired token"
@@ -137,8 +138,8 @@ auth#ErrNotFound  var     auth/token.go:20   [stale]  var ErrNotFound error
 ```
 
 The budget (default 2,000 tokens, estimated as characters ÷ 4) is spent in rank order: a hit whose source does
-not fit drops to its one-line form, and when lines no longer fit the rest are counted (`… N more`). Exact text
-settles when built; the goldens show it.
+not fit drops to its one-line form, and when lines no longer fit the rest are counted (`… N more`).
+The heading can give way to the count. If even the count cannot fit, the output is just `…`.
 
 ## Measured before planning
 
@@ -165,13 +166,13 @@ At 10–50× x/tools (~67k–330k documents):
 | Part | x/tools | 10× | 50× |
 |---|---|---|---|
 | `symbols_fts` on disk (contentless) | 1.9 MB | ~19 MB | ~95 MB (with content it would be ~305 MB) |
-| Extra index time | ~50 ms | ~0.5 s | ~2.5 s |
-| Documents in memory during indexing | ~3 MB (body words are already held) | ~30 MB | ~150 MB, freed after the write |
-| One query | 0.2–2 ms | ~2–20 ms | ~10–100 ms for common words |
+| Extra index time | ~55 ms | ~0.55 s | ~2.75 s |
+| Documents in memory during indexing | 3.24 MB of text (body words shared) | ~32 MB | ~162 MB, freed after the write |
+| One query | 1.17–3.05 ms | ~12–31 ms | ~59–153 ms for common words |
 
 - An OR query scores every row that holds any of its words, so its time grows with how common the words are, not
   with the result count. Stopwords are the main defence; if 50× proves slow, the next step is dropping words that
-  appear in most documents at query time. Measured on x/tools in commit 4; the large-repo run before step 8
+  appear in most documents at query time. Measured on x/tools in commit 4 (see log); the large-repo run before step 8
   (m1.md § Open items) gives the real number.
 - The Snapshot does not grow. `Explore` opens the index per call, as `Symbol` does; `serve` (step 8) will want one
   long-lived read handle, noted there.
@@ -197,9 +198,8 @@ Each needs the owner's yes; the recommendation is first.
 5. **Results stay in rank order; no grouping by file.** design.md says "grouped by file", but grouping reorders
    the ranking the eval measures, and 20 results rarely share files. Rejected: grouping by file with files
    ordered by their best hit (saves a few path tokens, hides the order).
-6. **Stale = size or mtime differs, then hash differs.** A stale hit is marked and shows no source. `symbol`
-   gets the same mark. Rejected: mtime alone (a checkout or `touch` marks everything stale); hashing every hit's
-   file on every query (20 file reads where 20 `stat`s do).
+6. **Verify the bytes used for source.** The metadata shortcut applies only to files that need no source.
+   A timestamp change alone cannot establish that the file changed, since a `touch` preserves its contents.
 7. **Generate `docs/generated/schema.md` from `schema.go`** now, with a check, as tech-debt.md asks before this
    schema bump. Rejected: bumping first and leaving the hand-written schema in design.md to drift again.
 8. **Stopwords are a small fixed English list** in `words` (the, a, is, when, of, to, in, …), applied to the
@@ -261,3 +261,42 @@ most likely to need a split (schema doc first, table second).
   facts through one `store.Reader` so a reindex cannot mix versions. They verify the bytes used for source
   and keep the size/mtime shortcut for other hits. On shop, "expired token" ranks `Token.Valid` first
   (−2.046), then `Token` (−1.944). The terminal check belongs to commit 4.
+- 2026-12-20: commit 4 built. The CLI prints full source, then one-line summaries and the omitted count.
+  The heading, separators and count all use the budget. The shop golden includes the default, a 90-token
+  budget and no matches. The terminal output matched the golden and `make check` passed.
+
+- The Sol review reproduced a failure when 32,767 file paths were bound in one statement.
+  `ReadFiles` now batches large lookups in the same transaction. A regression test checks both ends of the list.
+
+### Terminal check on shop (first hit)
+
+```
+$ compass explore "expired token"
+explore: expired token
+
+auth#Token.Valid (method, auth/token.go:36-38)
+  // Valid reports whether the token has not expired.
+  36  func (t *Token) Valid(now int64) bool {
+  37  	return now < t.Expires
+  38  }
+```
+
+### x/tools v0.52.0 measurements
+
+A temporary Go test timed warm runs on 216 packages, 9,428 symbols and 6,662 documents. Medians of five
+runs after warmup were 607 ms for indexing and 63 ms for loading the Snapshot. Writing the same facts to
+fresh databases with and without documents took 265 and 210 ms respectively (26,423,296 and 24,547,328
+bytes). The difference includes inserting documents, while both databases have the same schema. Document
+columns totaled 3,236,962 bytes of text, including shared body words. This is not a heap measurement.
+
+Median `query.Explore` times over 31 runs per query after warmup, including file checks and source reads,
+with the Snapshot already loaded and the default 20 hits (all four returned 20):
+
+| Query | Time |
+|---|---:|
+| expired token | 1.17 ms |
+| parse package | 1.87 ms |
+| type | 3.05 ms |
+| ssa interpreter | 1.99 ms |
+
+The terminal also loads the Snapshot on each invocation. The 10× and 50× columns above are extrapolations.

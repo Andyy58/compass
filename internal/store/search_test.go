@@ -177,3 +177,17 @@ func TestSearchDuringReindex(t *testing.T) {
 		t.Fatalf("file after reindex: %+v, %v", files, err)
 	}
 }
+
+// A broad explore query can span more files than SQLite allows parameters in one statement.
+func TestReadFilesLargeLimit(t *testing.T) {
+	r := testReader(t, searchIndex(t))
+	paths := make([]string, 32767)
+	paths[0], paths[len(paths)-1] = "a/x.go", "b/x.go"
+	files, err := r.ReadFiles(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 || files["a/x.go"].Hash != "ha/x.go" || files["b/x.go"].Hash != "hb/x.go" {
+		t.Fatalf("want files from both ends of the request, got %v", files)
+	}
+}

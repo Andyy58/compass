@@ -15,6 +15,7 @@ const usage = `usage: compass <command> [flags]
 
 Commands:
   index [-v] [dir]                 index the Go module at dir (default ".") and report its packages
+  explore [-n 20] [-budget 2000] "<text>"  find declarations by keyword
   symbol <name>                    a symbol's declaration, doc, members and source
   callers [-depth n] <name>        who calls a function or method (-calls-only: no value references)
   callees [-depth n] <name>        what a function or method calls (-values: with value references)
@@ -41,7 +42,7 @@ func run(args []string) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
 		return runIndex(ctx, args[1:])
-	case "symbol", "callers", "callees", "implementations":
+	case "explore", "symbol", "callers", "callees", "implementations":
 		return runQuery(args[0], args[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "compass: unknown command %q\n\n%s", args[0], usage)

@@ -324,8 +324,8 @@ working agreements.
   (2026-12-16).
 - Output (settled in commit 3, the goldens show it): IDs without the module path; callers and callees as a tree,
   each deeper result under the one it was reached from (and, under an interface call, naming the
-  implementation it was reached through); sites grouped by file; the cap as "… N more" / "… N+ more". Token
-  budgets and the MCP form remain open (steps 7–8).
+  implementation it was reached through); sites grouped by file; the cap as "… N more" / "… N+ more". The MCP
+  form and its budgets remain open (step 8).
 
 ## 2026-12-16 — Explore (M1 step 7)
 
@@ -365,10 +365,16 @@ working agreements.
   they first appear in. A query of only stopwords uses all its words, still without repeats.
 - Results are in rank order, not grouped by file as the design first said: grouping reorders the ranking the
   eval measures, and 20 results rarely share files.
-- A result is stale when its file is gone, or its size or modification time differs from the `files` row and
-  its hash then differs too. A stale result is marked and shows no source. `symbol` gets the same mark.
-  - *Rejected:* modification time alone (a checkout or `touch` marks everything stale); hashing every result's
-    file on every query (20 file reads where 20 `stat` calls do).
+- The terminal takes up to 20 hits (`-n`) and budgets 2,000 estimated tokens (`-budget`) by default.
+  Each token allows four Unicode characters, including the heading, separators and omitted count.
+  A hit whose source does not fit gets one line. When a line no longer fits, "… N more" counts the rest.
+  Omit the heading if necessary to fit the count. If the count itself cannot fit, print "…".
+- `symbol` and `explore` hash the bytes they use for source so an editor save between checking and reading
+  cannot substitute different lines. For files without source in the result, matching size and known mtime
+  skip the read. Otherwise the hash decides. Missing files, failed checks and hash mismatches mark hits
+  stale and suppress source.
+  - *Rejected:* mtime alone (a checkout or `touch` marks everything stale) and reading every hit's file
+    even when metadata suffices.
 - The schema doc is generated from `store/schema.go` with a check, before the schema version goes to 3.
 
 ## 2026-12-20 — Launch Claude Code reviewers with their named agents
