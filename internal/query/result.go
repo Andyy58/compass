@@ -57,8 +57,9 @@ type Impls struct {
 type SymbolInfo struct {
 	Symbol  model.Symbol
 	Members []Ref    // symbols whose parent is this one, sorted by ID
+	Stale   bool     // the indexed file may no longer match the source on disk
 	Source  []string // lines Symbol.StartLine to EndLine of Root/File; nil when Note says why
-	Note    string   // why Source is missing (the file is gone, unreadable or shorter than the range), "" otherwise
+	Note    string   // why Source is missing, "" otherwise
 }
 
 // NotFoundError is returned when a name matches no symbol.

@@ -320,8 +320,8 @@ working agreements.
   level remains (depth reached or an empty frontier). Otherwise the next level is probed up to its first new
   hit; finding one adds it to N and prints "… N+ more". A "+" appears only when more hits are known to exist.
   A level with no new hit ends the walk, since the walk only goes on from new hits.
-- `render` gets its first code in this step. No freshness check until step 7. `symbol` reads source from disk;
-  a missing or shorter file gives the row and a note, no source.
+- `render` gets its first code in this step. `symbol` reads source from disk under the freshness rule below
+  (2026-12-16).
 - Output (settled in commit 3, the goldens show it): IDs without the module path; callers and callees as a tree,
   each deeper result under the one it was reached from (and, under an interface call, naming the
   implementation it was reached through); sites grouped by file; the cap as "… N more" / "… N+ more". Token
@@ -366,8 +366,14 @@ working agreements.
 - Results are in rank order, not grouped by file as the design first said: grouping reorders the ranking the
   eval measures, and 20 results rarely share files.
 - A result is stale when its file is gone, or its size or modification time differs from the `files` row and
-  its hash then differs too. A stale result is marked and shows no source. `symbol` gets the same mark, which
-  replaces "no freshness check until step 7" (2026-12-14).
+  its hash then differs too. A stale result is marked and shows no source. `symbol` gets the same mark.
   - *Rejected:* modification time alone (a checkout or `touch` marks everything stale); hashing every result's
     file on every query (20 file reads where 20 `stat` calls do).
 - The schema doc is generated from `store/schema.go` with a check, before the schema version goes to 3.
+
+## 2026-12-20 — Launch Claude Code reviewers with their named agents
+
+Use `claude --agent <reviewer-name>` for each Claude Code review, including ad hoc reviews. Each session
+loads its own instructions and inherits the available tools. A fixed tool list previously excluded Bash,
+preventing reviewers from inspecting the diff or running focused tests. Normal permissions still apply,
+and reviewers leave repository files untouched.

@@ -11,7 +11,7 @@ import (
 	"github.com/andyy58/compass/internal/model"
 )
 
-// Reader reads one version of the index, row by row, for building the in-memory graph: it streams each table to
+// Reader reads one version of the index for a query or graph build. For the graph it streams each table to
 // a callback in a fixed order and never returns a whole table, so its caller can build as rows arrive without
 // holding them all (decisions.md, 2026-12-14). Everything it reads comes from one read transaction, so a write
 // running meanwhile is seen whole or not at all. Close it promptly: a checkpoint cannot pass an open reader.
@@ -154,21 +154,16 @@ func (r *Reader) each(table, query string, scan func(*sql.Rows) error, args ...a
 
 // ReadSymbol returns the full row of the symbol id (signature, doc and hash included), and false if there is
 // none. It is for showing one symbol, not for walking: the Snapshot leaves these columns in SQLite.
-func ReadSymbol(path string, id model.SymbolID) (model.Symbol, bool, error) {
-	db, err := openReadOnly(path)
-	if err != nil {
-		return model.Symbol{}, false, err
-	}
-	defer db.Close()
+func (r *Reader) ReadSymbol(id model.SymbolID) (model.Symbol, bool, error) {
 	s := model.Symbol{ID: id}
-	err = db.QueryRow(`SELECT kind, name, parent, pkg, file, start_line, end_line, signature, doc, hash
+	err := r.tx.QueryRow(`SELECT kind, name, parent, pkg, file, start_line, end_line, signature, doc, hash
 		FROM symbols WHERE id = ?`, string(id)).Scan(&s.Kind, &s.Name, &s.Parent, &s.Pkg, &s.File, &s.StartLine,
 		&s.EndLine, &s.Signature, &s.Doc, &s.Hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Symbol{}, false, nil
 	}
 	if err != nil {
-		return model.Symbol{}, false, fmt.Errorf("store: read symbol %s of %s: %w", id, path, err)
+		return model.Symbol{}, false, fmt.Errorf("store: read symbol %s of %s: %w", id, r.path, err)
 	}
 	return s, true, nil
 }
@@ -176,21 +171,16 @@ func ReadSymbol(path string, id model.SymbolID) (model.Symbol, bool, error) {
 // ReadFiles returns the stored rows of the given files (paths relative to the repo root), keyed by path. A
 // path with no row is left out. It is for checking whether results are stale; it reads inside one read
 // transaction, after the schema version check (OpenReader).
-func ReadFiles(path string, files []string) (map[string]model.File, error) {
+func (r *Reader) ReadFiles(files []string) (map[string]model.File, error) {
 	out := map[string]model.File{}
 	if len(files) == 0 {
 		return out, nil
 	}
-	r, err := OpenReader(path)
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
 	args := make([]any, len(files))
 	for i, f := range files {
 		args[i] = f
 	}
-	err = r.each("files", `SELECT path, pkg, hash, size, mtime FROM files WHERE path IN (?`+
+	err := r.each("files", `SELECT path, pkg, hash, size, mtime FROM files WHERE path IN (?`+
 		strings.Repeat(", ?", len(files)-1)+`)`, func(rows *sql.Rows) error {
 		var f model.File
 		if err := rows.Scan(&f.Path, &f.Pkg, &f.Hash, &f.Size, &f.MTime); err != nil {

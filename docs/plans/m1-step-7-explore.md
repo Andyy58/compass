@@ -257,3 +257,7 @@ most likely to need a split (schema doc first, table second).
   generated schema doc with its check, then schema 3 (`symbols.num`, `symbols_fts`), `Search`, `ReadFiles` and
   the `Dump` section. On shop with split signatures and docs the check still passes narrowly: `Token.Valid`
   −2.046, `Token` −1.944.
+- 2026-12-20: commit 3 built and reviewed (Sol and Opus). `Explore` and `Symbol` read declarations and file
+  facts through one `store.Reader` so a reindex cannot mix versions. They verify the bytes used for source
+  and keep the size/mtime shortcut for other hits. On shop, "expired token" ranks `Token.Valid` first
+  (−2.046), then `Token` (−1.944). The terminal check belongs to commit 4.

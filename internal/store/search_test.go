@@ -41,7 +41,7 @@ var equal = [5]float64{1, 1, 1, 1, 1}
 // ids returns the IDs of a search, in order.
 func ids(t *testing.T, path, match string, weights [5]float64, limit int) string {
 	t.Helper()
-	hits, err := Search(path, match, weights, limit)
+	hits, err := testReader(t, path).Search(match, weights, limit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestSearchColumns(t *testing.T) {
 			t.Errorf("Search(%s) = %q, want %q", tc.match, got, tc.want)
 		}
 	}
-	hits, err := Search(path, `"password"`, equal, 10)
+	hits, err := testReader(t, path).Search(`"password"`, equal, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,21 +123,22 @@ func TestSearchAfterVacuum(t *testing.T) {
 
 func TestReadFiles(t *testing.T) {
 	path := searchIndex(t)
-	got, err := ReadFiles(path, []string{"b/x.go", "gone.go", "a/x.go"})
+	r := testReader(t, path)
+	got, err := r.ReadFiles([]string{"b/x.go", "gone.go", "a/x.go"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 || got["a/x.go"].Hash != "ha/x.go" || got["b/x.go"].Pkg != "example.com/m/b" {
 		t.Errorf("ReadFiles = %+v, want a/x.go and b/x.go only", got)
 	}
-	if none, err := ReadFiles(path, nil); err != nil || len(none) != 0 {
+	if none, err := r.ReadFiles(nil); err != nil || len(none) != 0 {
 		t.Errorf("ReadFiles(nil) = %v, %v", none, err)
 	}
 }
 
-// TestSearchOldIndex checks that a search of a missing index or one of another schema version says to run
+// TestOpenSearchIndex checks that a search of a missing index or one of another schema version says to run
 // compass index.
-func TestSearchOldIndex(t *testing.T) {
+func TestOpenSearchIndex(t *testing.T) {
 	path := searchIndex(t)
 	uri, _ := fileURI(path, writerParams)
 	db, err := sql.Open("sqlite", uri)
@@ -149,8 +150,30 @@ func TestSearchOldIndex(t *testing.T) {
 	}
 	db.Close()
 	for _, p := range []string{path, filepath.Join(t.TempDir(), "none.db")} {
-		if _, err := Search(p, `"login"`, equal, 10); err == nil || !strings.Contains(err.Error(), "run compass index") {
-			t.Errorf("Search(%s) error = %v, want one saying to run compass index", p, err)
+		if _, err := OpenReader(p); err == nil || !strings.Contains(err.Error(), "run compass index") {
+			t.Errorf("OpenReader(%s) error = %v, want one saying to run compass index", p, err)
 		}
+	}
+}
+
+// A reindex between reading a declaration and checking its file must not mix versions.
+func TestSearchDuringReindex(t *testing.T) {
+	path := searchIndex(t)
+	r := testReader(t, path)
+	hits, err := r.Search(`"password"`, equal, 1)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("search: %v, %v", hits, err)
+	}
+	if err := Write(path, model.Index{Module: "example.com/m"}); err != nil {
+		t.Fatal(err)
+	}
+	h := hits[0].Symbol
+	row, ok, err := r.ReadSymbol(h.ID)
+	if err != nil || !ok || row != h {
+		t.Fatalf("symbol after reindex: %+v, %v, %v", row, ok, err)
+	}
+	files, err := r.ReadFiles([]string{h.File})
+	if err != nil || files[h.File].Hash != "ha/x.go" {
+		t.Fatalf("file after reindex: %+v, %v", files, err)
 	}
 }

@@ -70,6 +70,11 @@ skip or delete a check to get past it; if a rule seems wrong, say so and propose
 - **Library docs:** use the Context7 MCP server for current go/packages, SQLite and MCP SDK docs rather than memory.
 - **Never commit.** Leave every change uncommitted for the owner to review. Work on one branch per milestone
   step (`m<N>-step-<n>-<name>`); after review the owner commits, or asks you to, and a pull request is opened.
+- **Claude Code reviews.** From the repo root, launch each reviewer in a separate session with
+  `claude --agent <reviewer-name> -p "<review input>"` so Claude Code loads its definition. This also applies
+  to ad hoc reviews. Inherit the full tool set, including Bash. Leave `tools` out of reviewer frontmatter
+  and omit `--tools`. Allow Git inspection and focused tests as needed under normal permissions. Reviewers
+  leave repository files untouched. If a command is blocked, report it and retry with the needed permission.
 - **Review before the PR.** Once per pull request, not per commit: when the work is ready and `make check` passes,
   spawn `review-correctness`, `review-scope` and `review-harness` ([.claude/agents/](.claude/agents/)) in
   parallel, each as a fresh subagent with no conversation history. Give each only the base

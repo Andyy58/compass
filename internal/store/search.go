@@ -12,18 +12,13 @@ type Hit struct {
 	Score  float64
 }
 
-// Search runs one full-text query on the index at path and returns up to limit hits, best first, ties broken
+// Search runs one full-text query and returns up to limit hits, best first, ties broken
 // by symbol ID. match is an FTS5 MATCH expression (the caller quotes the words); weights are bm25's column
 // weights, in symbols_fts's declared order: name_words, path_words, signature, doc, body_words. It reads inside
 // one read transaction, after the schema version check (OpenReader).
-func Search(path, match string, weights [5]float64, limit int) ([]Hit, error) {
-	r, err := OpenReader(path)
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
+func (r *Reader) Search(match string, weights [5]float64, limit int) ([]Hit, error) {
 	var hits []Hit
-	err = r.each("symbols_fts", `SELECT s.id, s.kind, s.name, s.parent, s.pkg, s.file, s.start_line, s.end_line,
+	err := r.each("symbols_fts", `SELECT s.id, s.kind, s.name, s.parent, s.pkg, s.file, s.start_line, s.end_line,
 		s.signature, s.doc, s.hash, bm25(symbols_fts, ?, ?, ?, ?, ?) AS score
 		FROM symbols_fts JOIN symbols s ON s.num = symbols_fts.rowid
 		WHERE symbols_fts MATCH ?
