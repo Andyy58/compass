@@ -292,7 +292,7 @@ are dropped and counted (decisions.md, 2026-12-13).
 
 ### Step 5: Save
 
-**Build:** write everything to one SQLite file.
+**Build:** write everything to one SQLite file. The exact tables and indexes are in [generated/schema.md](generated/schema.md), generated from `store/schema.go`.
 
 | Table | One row per |
 |---|---|

@@ -96,8 +96,10 @@ These keep M3 (incremental) and M4 (live snapshot swap) possible. See [docs/desi
   overridable with `--index`. This keeps it out of `git status` and out of M4's file watcher (which would
   otherwise see our own writes), and eval worktrees each get their own without copying.
 - File paths in the index are relative to the repo root, with forward slashes.
-- `meta.schema_version` is one integer in `store`. A mismatch means the tables are dropped and rebuilt, in place
-  and in one transaction; there are no migrations, because the index is a cache.
+- The tables and indexes are in `docs/generated/schema.md`, generated from `internal/store/schema.go` by
+  `make golden` and checked by a test. `meta.schema_version` is one integer in `store`. A mismatch means the
+  tables are dropped and rebuilt, in place and in one transaction; there are no migrations, because the index is
+  a cache.
 - `index.db` is updated in place in WAL mode, one transaction per write, and never deleted or renamed: readers may
   hold it open. `index.db-wal` and `index.db-shm` beside it are SQLite's.
 - Eval data: `~/Library/Caches/compass/eval/` (`repos/`, `worktrees/`, `runs/`). Task lists are checked in under

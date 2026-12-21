@@ -5,7 +5,8 @@
 //
 // Working here:
 //   - A schema change bumps the schema version constant (no migrations: a mismatch rebuilds) and needs a
-//     docs/decisions.md entry. Ask the owner first.
+//     docs/decisions.md entry. Ask the owner first. Then run `make golden`: docs/generated/schema.md is
+//     generated from schema.go, and a test fails until it matches.
 //   - Every write is one transaction on index.db itself, so readers see old or new and a failure rolls back.
 //     Never delete or rename the file, even on a schema change (drop the tables instead): readers may hold it
 //     open, and its -wal and -shm files are found by name (decisions.md, 2026-12-14).
