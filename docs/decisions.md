@@ -270,7 +270,7 @@ offered to the owner as `internal/repocheck` rules.
   `--index` overrides it.
 - One symbol row per ID. Code that does not compile can declare one ID twice (a field and a method of one name,
   common while a field becomes a getter; an interface method written twice); `extract` keeps the first in file
-  order and drops the second with its uses, rather than failing the whole index on the primary key.
+  order and drops the second with its uses, rather than failing the whole index on the uniqueness of `symbols.id`.
 - A file's modification time is recorded only when it is older than the start of the load; otherwise it is 0
   (unknown). go/packages reads the bytes before compass can stat the file, so a save in between would pair a new
   time with old bytes, and M3 would take the file as unchanged. A file go/packages did not parse is stat'ed and

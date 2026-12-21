@@ -21,7 +21,7 @@ compass eval    indexer + query, scored on data (never on rendered text)
 | `internal/load` | Wraps `go/packages`: a folder and package list in, loaded packages with a status out | extraction, storage |
 | `internal/extract` | One loaded package and the module's package set in, its `PackageFacts` out. Pure: same input, same output | reading other packages' results; I/O |
 | `internal/link` | The global pass: implements and dispatch rows across all packages | per-package facts |
-| `internal/store` | SQLite: schema, writes in place (WAL, one transaction), streamed reads (`Reader`), `Dump` | analyzer types |
+| `internal/store` | SQLite: schema, writes in place (WAL, one transaction), streamed reads (`Reader`), keyword search (`Search`), `Dump` | analyzer types |
 | `internal/indexer` | The order of the pipeline steps. The only package that knows it | query logic |
 | `internal/graph` | The `Snapshot`, built from streamed rows: symbols numbered densely, uses, implements and dispatch as CSR arrays both ways | package-level state |
 | `internal/query` | `symbol`, `callers`, `callees`, `implementations`, `explore`. Returns data | formatting text; package-level state |
@@ -75,8 +75,9 @@ These keep M3 (incremental) and M4 (live snapshot swap) possible. See [docs/desi
 3. **Rows connect by ID string, with no foreign keys.** A use may point at an ID with no symbol row. The one
    exception is inside `store`: a search document's rowid is its symbol's `num` (decisions.md, 2026-12-16).
 4. **Output is deterministic.** Rows are sorted before writing, so indexing the same code twice gives the same
-   `store.Dump` text (it leaves out the root, the time indexed and file modification times). Golden tests and
-   M3's differential test depend on it.
+   `store.Dump` text (it leaves out the root, the time indexed, file modification times and `symbols.num`, and
+   shows the search table as each document's stemmed tokens). Golden tests and M3's differential test depend on
+   it.
 5. **Queries take a `Snapshot` argument** and never read package-level state (*enforced* for `graph` and `query`).
 
 ## Other enforced rules

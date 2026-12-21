@@ -253,3 +253,7 @@ most likely to need a split (schema doc first, table second).
   as decision 9). Commit 0 written.
 - 2026-12-18: commit 1 built: `words`, `model.SearchDoc`, documents in `extract`. Signature and doc are split by
   `words.Split` too, as "throughout" said; the plan's example showed them raw.
+- 2026-12-19: commits 0 and 1 reviewed (Codex and Opus) and committed. Commit 2 built in two parts: the
+  generated schema doc with its check, then schema 3 (`symbols.num`, `symbols_fts`), `Search`, `ReadFiles` and
+  the `Dump` section. On shop with split signatures and docs the check still passes narrowly: `Token.Valid`
+  −2.046, `Token` −1.944.

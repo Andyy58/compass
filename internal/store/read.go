@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strconv"
+	"strings"
 
 	"github.com/andyy58/compass/internal/model"
 )
@@ -42,15 +43,9 @@ func OpenReader(path string) (*Reader, error) {
 		return nil, fmt.Errorf("store: read %s: %w", path, err)
 	}
 	r := &Reader{path: path, db: db, tx: tx}
-	var version string
-	if err := tx.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&version); err != nil {
+	if err := checkVersion(tx, path); err != nil {
 		r.Close()
-		return nil, fmt.Errorf("store: %s is not a compass index: %w", path, err)
-	}
-	if version != strconv.Itoa(SchemaVersion) {
-		r.Close()
-		return nil, fmt.Errorf("store: %s has schema version %s, this compass reads %d: run compass index",
-			path, version, SchemaVersion)
+		return nil, err
 	}
 	return r, nil
 }
@@ -138,10 +133,10 @@ func (r *Reader) Implements(fn func(model.Implements) error) error {
 		})
 }
 
-// each runs query and calls scan once per row. An error from scan, and so from the caller's callback, stops the
+// each runs query with args and calls scan once per row. An error from scan, and so from the caller's callback, stops the
 // scan and is returned with the table named.
-func (r *Reader) each(table, query string, scan func(*sql.Rows) error) error {
-	rows, err := r.tx.Query(query)
+func (r *Reader) each(table, query string, scan func(*sql.Rows) error, args ...any) error {
+	rows, err := r.tx.Query(query, args...)
 	if err != nil {
 		return fmt.Errorf("store: read %s of %s: %w", table, r.path, err)
 	}
@@ -176,4 +171,50 @@ func ReadSymbol(path string, id model.SymbolID) (model.Symbol, bool, error) {
 		return model.Symbol{}, false, fmt.Errorf("store: read symbol %s of %s: %w", id, path, err)
 	}
 	return s, true, nil
+}
+
+// ReadFiles returns the stored rows of the given files (paths relative to the repo root), keyed by path. A
+// path with no row is left out. It is for checking whether results are stale; it reads inside one read
+// transaction, after the schema version check (OpenReader).
+func ReadFiles(path string, files []string) (map[string]model.File, error) {
+	out := map[string]model.File{}
+	if len(files) == 0 {
+		return out, nil
+	}
+	r, err := OpenReader(path)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	args := make([]any, len(files))
+	for i, f := range files {
+		args[i] = f
+	}
+	err = r.each("files", `SELECT path, pkg, hash, size, mtime FROM files WHERE path IN (?`+
+		strings.Repeat(", ?", len(files)-1)+`)`, func(rows *sql.Rows) error {
+		var f model.File
+		if err := rows.Scan(&f.Path, &f.Pkg, &f.Hash, &f.Size, &f.MTime); err != nil {
+			return err
+		}
+		out[f.Path] = f
+		return nil
+	}, args...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// checkVersion refuses a database that is not an index, and an index written with another schema version with
+// a message saying to run compass index. It runs inside the read transaction the reads that follow use.
+func checkVersion(tx *sql.Tx, path string) error {
+	var version string
+	if err := tx.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&version); err != nil {
+		return fmt.Errorf("store: %s is not a compass index: %w", path, err)
+	}
+	if version != strconv.Itoa(SchemaVersion) {
+		return fmt.Errorf("store: %s has schema version %s, this compass reads %d: run compass index",
+			path, version, SchemaVersion)
+	}
+	return nil
 }

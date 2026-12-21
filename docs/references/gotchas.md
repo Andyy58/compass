@@ -65,6 +65,12 @@ to do instead.
 - Dropping an FTS5 table drops its shadow tables (`<name>_data`, `_idx`, `_content`, `_docsize`, `_config`),
   which `sqlite_master` also lists: drop with `IF EXISTS` when dropping every table.
 - Each new connection to `":memory:"` is a separate, empty database. In tests, `db.SetMaxOpenConns(1)`.
+- A contentless FTS5 table (`content=''`) returns NULL for every column, and accepts `DELETE` only when made
+  with `contentless_delete=1`. To see what it holds, read an `fts5vocab(main, <table>, instance)` table: term,
+  rowid, column and offset of every token, stemmed. `Dump` creates one in `temp` inside its read transaction;
+  that works on a read-only connection.
+- `VACUUM` may renumber the implicit rowid of a table that has no `INTEGER PRIMARY KEY`. Anything that links to
+  rows by rowid (as `symbols_fts` does) needs an explicit `INTEGER PRIMARY KEY`, which is the rowid and is kept.
 
 ## MCP
 
