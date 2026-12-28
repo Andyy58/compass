@@ -20,9 +20,9 @@ compass eval    indexer + query, scored on data (never on rendered text)
 | `internal/load` | Wraps `go/packages`: a folder and package list in, loaded packages with a status out | extraction, storage |
 | `internal/extract` | One loaded package and the module's package set in, its `PackageFacts` out. Pure: same input, same output | reading other packages' results; I/O |
 | `internal/link` | The global pass: implements and dispatch rows across all packages | per-package facts |
-| `internal/store` | SQLite: schema, writes in place (WAL, one transaction), reads, `Dump` | analyzer types |
+| `internal/store` | SQLite: schema, writes in place (WAL, one transaction), streamed reads (`Reader`), `Dump` | analyzer types |
 | `internal/indexer` | The order of the pipeline steps. The only package that knows it | query logic |
-| `internal/graph` | The `Snapshot`: symbols numbered densely, incoming/outgoing lists | package-level state |
+| `internal/graph` | The `Snapshot`, built from streamed rows: symbols numbered densely, uses, implements and dispatch as CSR arrays both ways | package-level state |
 | `internal/query` | `symbol`, `callers`, `callees`, `implementations`, `explore`. Returns data | formatting text; package-level state |
 | `internal/render` | Query results → text for an agent, within a token budget | deciding what is relevant |
 | `internal/mcpserver` | Registers query + render as MCP tools over stdio | logic of its own |

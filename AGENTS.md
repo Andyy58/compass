@@ -16,6 +16,7 @@ Read the document that covers what you are about to touch before you touch it.
 | [docs/references/gotchas.md](docs/references/gotchas.md) | Before using go/packages, SQLite/FTS5 or the MCP SDK: traps already found |
 | [docs/tech-debt.md](docs/tech-debt.md) | Known shortcuts; add one line when you take one |
 | A package's `doc.go` | Before changing that package: what it owns, what it never does, notes for working there |
+| [.claude/agents/](.claude/agents/) | Before opening a pull request: the reviewers to run (see Review before the PR) |
 
 ## Commands
 
@@ -64,6 +65,15 @@ skip or delete a check to get past it; if a rule seems wrong, say so and propose
   standing rule or check, ask the owner whether to add it. Do not add checks silently.
 - **New dependencies need a decision entry** saying why it was not written by hand. Prefer the standard library
   and `golang.org/x`.
+- **Design for repositories much larger than x/tools.** A plan states its design's memory and time cost at 10–50×
+  x/tools' size, and the step measures on x/tools what it can.
 - **Library docs:** use the Context7 MCP server for current go/packages, SQLite and MCP SDK docs rather than memory.
 - **Never commit.** Leave every change uncommitted for the owner to review. Work on one branch per milestone
   step (`m<N>-step-<n>-<name>`); after review the owner commits, or asks you to, and a pull request is opened.
+- **Review before the PR.** Once per pull request, not per commit: when the work is ready and `make check` passes,
+  spawn `review-correctness`, `review-scope` and `review-harness` ([.claude/agents/](.claude/agents/)) in
+  parallel, each as a fresh subagent with no conversation history. Give each only the base
+  (`git merge-base main HEAD`), the plan file (or "none") and one line on what the change is for. Docs-only
+  changes need only `review-harness`. Check every finding against the code before acting on it. Fix the
+  blockers and shoulds you agree with. Then give the owner one list: what you fixed, what you disagree with and
+  why, and the nits (for awareness only; they need no fix).

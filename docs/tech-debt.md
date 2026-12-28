@@ -20,5 +20,8 @@ One line each: what the shortcut is, and what would retire it. Remove the line w
 - `link.expandsForever` calls an embedding chain endless once it holds 8 different instances of one generic
   type, so a finite but longer chain loses its implements rows → replace the bound with gopls-style stored method
   sets (M3), which never expand embedded generics.
+- At depth > 1, a hit reached from two predecessors in one level keeps only the first route's path and sites; the
+  other routes' sites are dropped (the set of hits is still complete) → check in step 9's eval whether agents
+  need the other routes; a cheap fix is an "also via N other paths" count on the hit.
 - No fixture reaches `load_failed` (Go 1.26 returns syntax trees for every failing package it lists); only a unit
   test on the status function covers it → add a fixture if a Go version or a mid-edit state (M3/M4) produces one.

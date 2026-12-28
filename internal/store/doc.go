@@ -12,6 +12,7 @@
 //   - replacePackage is the per-package update M3 uses; a full write drops and recreates the tables and builds
 //     the indexes last, about twice as fast on a large repo. Write refuses a SQLite file that is not an index.
 //   - Read through openReadOnly, inside one short read transaction per query: a long one stalls checkpoints.
+//     Reader holds one for a whole Snapshot build, so it streams rows to callbacks and is closed right after.
 //     Open every database through fileURI: the driver drops SQLite's URI parameters from a plain name and cuts
 //     it at '?'.
 //   - Dump stays deterministic: fixed table order, rows sorted. After an intended change to stored output, run

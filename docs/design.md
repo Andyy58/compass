@@ -293,7 +293,7 @@ are dropped and counted (decisions.md, 2026-12-13).
 | `implements` | implements / dispatch fact (indexes on `from_id` and `to_id`) |
 | `symbols_fts` | search document (FTS5); added in Step 7 |
 
-**How it works:** open `index.db` in WAL mode → one transaction: drop the tables if it is an index (refuse a SQLite file that is not) → create them → insert everything → create the indexes → commit. Readers see the old index or the new one, never half; a failure rolls back. The file is never deleted or renamed, since readers may hold it open. Readers open it read-only and use one short read transaction per query. M3 updates only changed packages through the same code (`replacePackage`). See decisions.md, 2026-12-14. Driver: `modernc.org/sqlite` (pure Go). Edge columns are `from_id` / `to_id`.
+**How it works:** open `index.db` in WAL mode → one transaction: drop the tables if it is an index (refuse a SQLite file that is not) → create them → insert everything → create the indexes → commit. Readers see the old index or the new one, never half; a failure rolls back. The file is never deleted or renamed, since readers may hold it open. Readers open it read-only and use one short read transaction per query; the two exceptions are `Dump` and the Snapshot build (`store.Reader`), which hold one for their whole run (~70 ms on x/tools, ~3.5 s at 50×) and so delay checkpoints that long. M3 updates only changed packages through the same code (`replacePackage`). See decisions.md, 2026-12-14. Driver: `modernc.org/sqlite` (pure Go). Edge columns are `from_id` / `to_id`.
 
 **Check:** query by hand with `sqlite3`:
 
@@ -306,18 +306,18 @@ SELECT from_id, line, how FROM uses WHERE to_id = 'example.com/shop/auth#Parse';
 
 **Build:** `compass symbol`, `compass callers`, `compass callees`, `compass implementations` as plain Go functions over a `Snapshot`.
 
-**How it works:** at startup, load uses + implements into memory as two lists per symbol (outgoing, incoming), with symbols numbered densely for fast lookup. Tools take the Snapshot as an argument and never read globals (M4 swaps it).
+**How it works:** at startup, `graph` streams the stored rows into a Snapshot, never holding every row at once: symbols numbered densely (sorted by ID; an ID a kept edge names still gets a node without a row), and for each one its outgoing and incoming uses as flat CSR arrays (one edge array per direction plus offsets; file paths interned as integers), plus implements and dispatch in both directions. Signatures, docs and body words stay in SQLite. Tools take the Snapshot as an argument and never read globals (M4 swaps it).
 
 | Tool | Lookup |
 |---|---|
-| `symbol(X)` | X's row + source from file |
-| `callees(X)` | outgoing call / iface_call uses; iface_call also follows dispatch rows |
-| `callers(X)` | incoming call uses; plus, if an interface method dispatches to X, that method's incoming iface_call uses |
-| `implementations(X)` | implements rows on either side |
+| `symbol(X)` | X's row + its members (`parent = X`) + source from file |
+| `callees(X)` | outgoing call / iface_call uses; iface_call also follows dispatch rows; value references only on request (an interface method value `i.M` follows dispatch rows too) |
+| `callers(X)` | incoming call uses (and iface_call uses when X is an interface method); plus, if an interface method dispatches to X, that method's incoming iface_call uses; plus value references to X (a func or method passed as a value), or to such an interface method, marked, unless calls only are asked |
+| `implementations(X)` | by X's kind: interface → the types implementing it; type → the interfaces it implements (implements rows); interface method → the methods it dispatches to; concrete method → the interface methods that dispatch to it (dispatch rows). Anything else is an error pointing to `symbol` |
 
-Names: resolve short names (`MemStore.Get`) to full IDs; if several match, return the candidates.
+Names: resolve in tiers, most specific first: full ID, ID without the module, `pkgname.Rest`, the part after `#` (`MemStore.Get`), the last name (`Get`). The first tier with any match decides; several matches there return the candidates. Exact and case-sensitive.
 
-Depth: default 1, max ~3. An interface call + dispatch counts as **one** level. Track visited symbols (cycles). Cap results with "… N more". For depth > 1, show the path.
+Depth: default 1, no maximum; the walk is breadth-first and stops after the level that reaches the result cap (50, with "… N more", or "… N+ more" when a deeper level is known to hold more), so the closest results are kept. An interface call + dispatch counts as **one** level. Track visited symbols (cycles). For depth > 1, show results as a tree under the result each was reached from. Callers or callees of something that is not a function or method is an error pointing to `symbol` / `implementations`.
 
 **Check:** `compass callers MemStore.Get` → `api#Server.HandleLogin` (handler.go:23, via interface `Store.Get`).
 
@@ -377,7 +377,8 @@ write per-task rows + averages + config hash
 - Hub interfaces: skip empty interfaces (decided); stdlib interfaces like `fmt.Stringer` don't count in M1
   (decided 2026-12-13: only module interfaces).
 - External callees: drop and count (M1) vs stub nodes later.
-- Token budgets and exact output format per tool.
+- Token budgets, and the output of `explore` and of the MCP tools. The terminal form of the structural queries is
+  settled (decisions.md, 2026-12-14, step 6).
 - Symbol ID edge cases: generics (`Origin()`), multiple `init` per package.
 
 ---

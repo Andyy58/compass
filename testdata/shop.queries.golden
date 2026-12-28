@@ -1,0 +1,69 @@
+$ compass callers MemStore.Get
+callers of auth#MemStore.Get (method, auth/store.go:13)
+  api#Server.HandleLogin  api/handler.go:23  via auth#Store.Get
+
+$ compass callers -depth 2 MemStore.Get
+callers of auth#MemStore.Get (method, auth/store.go:13)
+  api#Server.HandleLogin  api/handler.go:23  via auth#Store.Get
+    cmd/server#main       cmd/server/main.go:12
+
+$ compass callees Server.HandleLogin
+callees of api#Server.HandleLogin (method, api/handler.go:15)
+  auth#Parse        api/handler.go:16
+  auth#Store.Get    api/handler.go:23  interface call → auth#MemStore.Get, db#DBStore.Get
+  auth#Token.Valid  api/handler.go:20
+
+$ compass callees -depth 3 main
+callees of cmd/server#main (func, cmd/server/main.go:10)
+  api#Server.HandleLogin  cmd/server/main.go:12
+    auth#Parse            api/handler.go:16
+    auth#Store.Get        api/handler.go:23  interface call → auth#MemStore.Get, db#DBStore.Get
+    auth#Token.Valid      api/handler.go:20
+  db#New                  cmd/server/main.go:11
+
+$ compass implementations Store
+auth#Store (interface, auth/store.go:4) implemented by:
+  auth#MemStore  auth/store.go:9
+  db#DBStore     db/store.go:6
+
+$ compass implementations DBStore
+db#DBStore (struct, db/store.go:6) implements:
+  auth#Store  auth/store.go:4
+
+$ compass implementations Store.Get
+auth#Store.Get (iface_method, auth/store.go:5) dispatches to:
+  auth#MemStore.Get  auth/store.go:13
+  db#DBStore.Get     db/store.go:12
+
+$ compass implementations MemStore.Get
+auth#MemStore.Get (method, auth/store.go:13) dispatched from:
+  auth#Store.Get  auth/store.go:5
+
+$ compass symbol MemStore
+auth#MemStore (struct, auth/store.go:9-11)
+  // MemStore is an in-memory Store, used in tests and demos.
+members:
+  auth#MemStore.Get     method  auth/store.go:13
+  auth#MemStore.tokens  field   auth/store.go:10
+source:
+   9  type MemStore struct {
+  10  	tokens map[string]*Token
+  11  }
+
+$ compass symbol Store.Get
+auth#Store.Get (iface_method, auth/store.go:5)
+source:
+  5  	Get(id string) (*Token, error)
+
+$ compass symbol Get
+error: "Get" matches 3 symbols: example.com/shop/auth#MemStore.Get, example.com/shop/auth#Store.Get, example.com/shop/db#DBStore.Get
+
+$ compass callers main
+callers of cmd/server#main (func, cmd/server/main.go:10)
+  none
+
+$ compass callers Token
+error: example.com/shop/auth#Token is a struct: callers are for functions and methods; try symbol or implementations
+
+$ compass symbol Nope
+error: no symbol named "Nope"
