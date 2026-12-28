@@ -1,6 +1,6 @@
 == meta
 module | example.com/shop
-schema_version | 2
+schema_version | 3
 == packages
 example.com/shop/api | api | api | ok | []
 example.com/shop/auth | auth | auth | ok | []
@@ -71,3 +71,18 @@ dispatches_to | example.com/shop/auth#Store.Get | example.com/shop/auth#MemStore
 dispatches_to | example.com/shop/auth#Store.Get | example.com/shop/db#DBStore.Get
 implements | example.com/shop/auth#MemStore | example.com/shop/auth#Store
 implements | example.com/shop/db#DBStore | example.com/shop/auth#Store
+== symbols_fts
+example.com/shop/api#Server | server | api handler | type server struct | server answer login request store auth store | 
+example.com/shop/api#Server.HandleLogin | server handl login | api handler | func s server handl login raw string string error | handl login check a raw token and return the store user id | tok auth pars raw tok valid time now unix auth malform store store get tok user id store user id
+example.com/shop/auth#ErrMalformed | err malform | auth token | var err malform error | err malform is return for badli form token string | error new malform token
+example.com/shop/auth#ErrNotFound | err not found | auth token | var err not found error | err not found is return when a token is not store | error new token not found
+example.com/shop/auth#MemStore | mem store | auth store | type mem store struct | mem store is an in memori store us in test and demo token map string token | 
+example.com/shop/auth#MemStore.Get | mem store get | auth store | func m mem store get id string token error |  | ok token id ok not found
+example.com/shop/auth#Parse | pars | auth token | func pars s string token error | pars turn user expiri into a token | part string split len part malform exp strconv pars int part malform token user id part expir exp
+example.com/shop/auth#Store | store | auth store | type store interfac | store look up token by user id get id string token error | 
+example.com/shop/auth#Token | token | auth token | type token struct | token is a pars login token expir int64 unix second user id string | 
+example.com/shop/auth#Token.Valid | token valid | auth token | func t token valid now int64 bool | valid report whether the token ha not expir | now expir
+example.com/shop/cmd/server#main | main | cmd server main | func main |  | srv api server store db new user srv handl login alic fmt println user
+example.com/shop/db#DBStore | db store | db store | type db store struct | db store keep token in a databas tabl row map string auth token stand in for a real databas | 
+example.com/shop/db#DBStore.Get | db store get | db store | func d db store get id string auth token error |  | ok row id ok auth not found
+example.com/shop/db#New | new | db store | func new db store |  | db store row string auth token

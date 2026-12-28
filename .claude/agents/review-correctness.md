@@ -1,7 +1,6 @@
 ---
 name: review-correctness
 description: Pre-PR reviewer for compass. Finds bugs - wrong results, spec mismatches, nondeterminism, broken invariants - in a branch's changes. Spawned with fresh context by the lead agent before a pull request is opened (AGENTS.md § Review before the PR).
-tools: Read, Grep, Glob, Bash
 model: opus
 ---
 

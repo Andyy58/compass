@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/andyy58/compass/internal/graph"
 	"github.com/andyy58/compass/internal/indexer"
@@ -75,8 +76,7 @@ type q struct {
 	flag  bool // -calls-only for callers, -values for callees
 }
 
-func run(t *testing.T, fixture string, qs []q) string {
-	s := load(t, fixture)
+func run(s *graph.Snapshot, qs []q) string {
 	var b strings.Builder
 	for i, q := range qs {
 		if i > 0 {
@@ -88,9 +88,10 @@ func run(t *testing.T, fixture string, qs []q) string {
 	return b.String()
 }
 
-// TestShopQueries is the four outputs on shop, the step's check first (docs/design.md § Step 6).
+// TestShopQueries covers the structural queries and ranked search on shop.
 func TestShopQueries(t *testing.T) {
-	checkGolden(t, "shop.queries.golden", run(t, "shop", []q{
+	s := load(t, "shop")
+	structural := run(s, []q{
 		{"callers MemStore.Get", "callers", "MemStore.Get", 1, false},
 		{"callers -depth 2 MemStore.Get", "callers", "MemStore.Get", 2, false},
 		{"callees Server.HandleLogin", "callees", "Server.HandleLogin", 1, false},
@@ -105,12 +106,32 @@ func TestShopQueries(t *testing.T) {
 		{"callers main", "callers", "main", 1, false},
 		{"callers Token", "callers", "Token", 1, false},
 		{"symbol Nope", "symbol", "Nope", 0, false},
-	}))
+	})
+	var b strings.Builder
+	b.WriteString(structural)
+	for _, tc := range []struct {
+		command, text string
+		budget        int
+	}{
+		{`explore "expired token"`, "expired token", 2000},
+		{`explore -budget 90 "expired token"`, "expired token", 90},
+		{`explore "zzzzzz"`, "zzzzzz", 2000},
+	} {
+		result, err := query.Explore(s, tc.text, query.ExploreOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.WriteString("\n$ compass " + tc.command + "\n")
+		if err := Explore(&b, s.Module, result, tc.budget); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkGolden(t, "shop.queries.golden", b.String())
 }
 
 // TestKindsQueries is value references on kinds, with and without their flags, and a numbered init.
 func TestKindsQueries(t *testing.T) {
-	checkGolden(t, "kinds.queries.golden", run(t, "kinds", []q{
+	checkGolden(t, "kinds.queries.golden", run(load(t, "kinds"), []q{
 		{"callers Name.String", "callers", "Name.String", 1, false},
 		{"callers -calls-only Name.String", "callers", "Name.String", 1, true},
 		{"callees Run", "callees", "Run", 1, false},
@@ -207,5 +228,54 @@ func TestDispatchTarget(t *testing.T) {
 `
 	if b.String() != want {
 		t.Errorf("got:\n%s\nwant:\n%s", b.String(), want)
+	}
+}
+
+func TestExploreBudget(t *testing.T) {
+	result, err := query.Explore(load(t, "shop"), "expired token", query.ExploreOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for budget := 1; budget <= 600; budget++ {
+		var b strings.Builder
+		if err := Explore(&b, "example.com/shop", result, budget); err != nil {
+			t.Fatal(err)
+		}
+		if n := utf8.RuneCountInString(b.String()); n == 0 || n > budget*4 {
+			t.Fatalf("budget %d: got %d characters", budget, n)
+		}
+	}
+}
+
+func TestStale(t *testing.T) {
+	s := model.Symbol{ID: "m/a#F", Kind: model.KindFunc, File: "a.go", StartLine: 1,
+		Signature: "func F()", Doc: "First line.\nSecond line."}
+	var b strings.Builder
+	if err := Explore(&b, "m", query.Explored{Terms: []string{"f"},
+		Hits: []query.ExploreHit{{Symbol: s, Stale: true}}}, 2000); err != nil {
+		t.Fatal(err)
+	}
+	if want := "explore: f\na#F  func  a.go:1  [stale]  func F()  // First line. Second line.\n"; b.String() != want {
+		t.Errorf("got %q, want %q", b.String(), want)
+	}
+	b.Reset()
+	if err := Symbol(&b, "m", query.SymbolInfo{Symbol: s, Stale: true, Note: "source not shown"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "[stale]") || !strings.Contains(b.String(), "signature: func F()") {
+		t.Errorf("stale symbol: %q", b.String())
+	}
+}
+
+func TestExploreLongHeading(t *testing.T) {
+	// The heading cannot fit. The summary fits exactly in four tokens (16 runes).
+	h := query.ExploreHit{Symbol: model.Symbol{ID: "m#名", Kind: model.KindFunc, File: "a.g", StartLine: 1}}
+	result := query.Explored{Terms: []string{"long", "heading"}, Hits: []query.ExploreHit{h}}
+	var b strings.Builder
+	if err := Explore(&b, "m", result, 4); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := b.String(), "#名  func  a.g:1\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

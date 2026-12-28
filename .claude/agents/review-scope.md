@@ -1,7 +1,6 @@
 ---
 name: review-scope
 description: Pre-PR reviewer for compass. Flags over-engineering, work outside the plan, unneeded abstraction, new dependencies and dead code in a branch's changes. Spawned with fresh context by the lead agent before a pull request is opened (AGENTS.md § Review before the PR).
-tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
 

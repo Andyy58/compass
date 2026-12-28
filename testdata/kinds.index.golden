@@ -1,6 +1,6 @@
 == meta
 module | example.com/kinds
-schema_version | 2
+schema_version | 3
 == packages
 example.com/kinds/embed | embed | embed | ok | []
 example.com/kinds/impls | impls | impls | ok | []
@@ -216,3 +216,77 @@ implements | example.com/kinds/impls#Promoted | example.com/kinds/impls#Getter
 implements | example.com/kinds/types#ID | example.com/kinds/uses#Stringer
 implements | example.com/kinds/uses#Name | example.com/kinds/uses#Stringer
 implements | example.com/kinds/uses#Wrapped | example.com/kinds/uses#Stringer
+== symbols_fts
+example.com/kinds/embed#Base | base | emb emb | type base struct | base is embed in wrapper id int | 
+example.com/kinds/embed#ReadCloser | read closer | emb emb | type read closer interfac | read closer emb reader and add close close error close releas the reader | 
+example.com/kinds/embed#Reader | reader | emb emb | type reader interfac | reader read read p byte n int err error | 
+example.com/kinds/embed#Wrapper | wrapper | emb emb | type wrapper struct | wrapper emb base and a mutex base extra string sync mutex | 
+example.com/kinds/impls#Any | ani | impl impl | type ani interfac | ani is empti everi type implement it so it is skip | 
+example.com/kinds/impls#Base | base | impl impl | type base struct | base give promot it get | 
+example.com/kinds/impls#Base.Get | base get | impl impl | func base get id string int error |  | 
+example.com/kinds/impls#Buffered | buffer | impl impl | type buffer struct | buffer implement writer through byte buffer write which is outsid the modul byte buffer | 
+example.com/kinds/impls#ByPtr | by ptr | impl impl | type by ptr struct | by ptr implement getter onli through by ptr | 
+example.com/kinds/impls#ByPtr.Get | by ptr get | impl impl | func by ptr get id string int error |  | 
+example.com/kinds/impls#ByVal | by val | impl impl | type by val struct | by val implement getter and read closer with valu receiv | 
+example.com/kinds/impls#ByVal.Close | by val close | impl impl | func by val close |  | 
+example.com/kinds/impls#ByVal.Get | by val get | impl impl | func by val get id string int error |  | 
+example.com/kinds/impls#ByVal.Read | by val read | impl impl | func by val read string |  | 
+example.com/kinds/impls#EmbedsGetter | emb getter | impl impl | type emb getter struct | emb getter implement getter but what run depend on the getter it hold no dispatch row getter | 
+example.com/kinds/impls#Getter | getter | impl impl | type getter interfac | getter is implement by by val by ptr base promot through base and emb getter get id string int error | 
+example.com/kinds/impls#Lener | lener | impl impl | type lener interfac | lener is implement by the gener list len int | 
+example.com/kinds/impls#List | list | impl impl | type list t ani struct | list is gener list implement lener item t | 
+example.com/kinds/impls#List.Len | list len | impl impl | func l list t len int |  | len item
+example.com/kinds/impls#Number | number | impl impl | type number interfac | number is a constraint not a method set skip | 
+example.com/kinds/impls#Promoted | promot | impl impl | type promot struct | promot implement getter through base get base | 
+example.com/kinds/impls#ReadCloser | read closer | impl impl | type read closer interfac | read closer emb reader read s dispatch row start from reader read close | 
+example.com/kinds/impls#Reader | reader | impl impl | type reader interfac | reader is embed by read closer read string | 
+example.com/kinds/impls#Same | same | impl impl | type same by val | same is an alia it would repeat by val s row so it is skip | 
+example.com/kinds/impls#Source | sourc | impl impl | type sourc t ani interfac | sourc is gener it match noth until instanti so it is skip get id string t error | 
+example.com/kinds/impls#Writer | writer | impl impl | type writer interfac | writer is implement by buffer through a method of byte buffer write p byte int error | 
+example.com/kinds/inits#init@inits/a.go | init | init a | func init |  | order append order a1
+example.com/kinds/inits#init@inits/a.go#2 | init | init a | func init | init run second in thi file | order append order a2
+example.com/kinds/inits#init@inits/b.go | init | init b | func init |  | order append order b1
+example.com/kinds/inits#init@inits/b.go#2 | init | init b | func init |  | order append order b2
+example.com/kinds/inits#order | order | init a | var order string |  | 
+example.com/kinds/types#Handler | handler | type type | type handler func name string n int error | handler handl on event | 
+example.com/kinds/types#ID | id | type type | type id string | id name a record | 
+example.com/kinds/types#ID.String | id string | type type | func id id string string | string return the id as written a valu receiv | string id
+example.com/kinds/types#Ints | int | type type | type int list int | int is an alia | 
+example.com/kinds/types#List | list | type type | type list t ani struct | list is a gener link list len int number of element head node t | 
+example.com/kinds/types#List.Push | list push | type type | func l list t push v t | push add v at the front | head node val next head len
+example.com/kinds/types#Point | point | type type | type point struct x y int | point is an alia to a struct liter it ha no field row | 
+example.com/kinds/types#Record | record | type type | type record struct | record ha a tag field and a multi name field a int b int name string json name name is the displai name shown in list | 
+example.com/kinds/types#node | node | type type | type node t ani struct | next node t val t | 
+example.com/kinds/uses#Base | base | us us | type base struct | base is embed by wrap kei id | 
+example.com/kinds/uses#Boxed | box | us us | type box struct | box is a struct in parenthes it field still ha a row and record it own us inner name | 
+example.com/kinds/uses#First | first | us us | var first id |  | gen id
+example.com/kinds/uses#Gen | gen | us us | func gen t ani x t t | gen return it argument | 
+example.com/kinds/uses#Guard | guard | us us | type guard struct | guard ha a blank field it type is us by guard itself | 
+example.com/kinds/uses#Handler | handler | us us | type handler func name error | handler is a func type name anoth type | 
+example.com/kinds/uses#Hook | hook | us us | var hook func | hook is a func type var call in run | 
+example.com/kinds/uses#ID | id | us us | type id int | id is a name integ for convers | 
+example.com/kinds/uses#Left | left | us us | var left name |  | split
+example.com/kinds/uses#Name | name | us us | type name string | name is a string with a method | 
+example.com/kinds/uses#Name.String | name string | us us | func n name string string | string return the name | string
+example.com/kinds/uses#Pair | pair | us us | type pair struct | pair ha two field set by a kei liter left name right name | 
+example.com/kinds/uses#Right | right | us us | var right name |  | split
+example.com/kinds/uses#Run | run | us us | func run w wrap s stringer string | run us on of everyth | hook run the hook func first id id pair left left side right name left string right string string string gen name right gen id kei string string to upper show left
+example.com/kinds/uses#Second | second | us us | var second pair |  | pair
+example.com/kinds/uses#Show | show | us us | func show s stringer v s string | show call string on a type paramet | string
+example.com/kinds/uses#Shower | shower | us us | type shower interfac | shower emb stringer and name name in a method show n name id | 
+example.com/kinds/uses#Stringer | stringer | us us | type stringer interfac | stringer is embed by wrap and constrain show string string | 
+example.com/kinds/uses#Wrapped | wrap | us us | type wrap struct | wrap emb a struct and an interfac base stringer | 
+example.com/kinds/uses#init@uses/uses.go | init | us us | func init |  | hook run wrap name
+example.com/kinds/uses#split | split | us us | func split name name |  | 
+example.com/kinds/values#Client | client | valu valu | var client http client | client s type is infer from anoth packag and print with it packag name | http default client
+example.com/kinds/values#Count | count | valu valu | var count int | count is document on it own spec | 
+example.com/kinds/values#Debug | debug | valu valu | const debug level 0 | most detail | iota
+example.com/kinds/values#Greeting | greet | valu valu | const greet string hello | greet is type explicitli | hello
+example.com/kinds/values#Info | info | valu valu | const info level 1 |  | 
+example.com/kinds/values#Level | level | valu valu | type level int | level is a sever count with iota | 
+example.com/kinds/values#MaxRetries | max retri | valu valu | const max retri untyp int 3 | max retri bound retri | 
+example.com/kinds/values#Only | onli | valu valu | var onli string | onli ha the group s comment becaus the group declar on name | string
+example.com/kinds/values#Ratio | ratio | valu valu | const ratio untyp float 0 75 | ratio is a float constant it valu print as written not as a fraction | 
+example.com/kinds/values#Warn | warn | valu valu | const warn level 3 |  | 
+example.com/kinds/values#a | a | valu valu | var a int |  | 
+example.com/kinds/values#b | b | valu valu | var b string |  | two

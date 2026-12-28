@@ -67,3 +67,59 @@ error: example.com/shop/auth#Token is a struct: callers are for functions and me
 
 $ compass symbol Nope
 error: no symbol named "Nope"
+
+$ compass explore "expired token"
+explore: expired token
+
+auth#Token.Valid (method, auth/token.go:36-38)
+  // Valid reports whether the token has not expired.
+  36  func (t *Token) Valid(now int64) bool {
+  37  	return now < t.Expires
+  38  }
+
+auth#Token (struct, auth/token.go:11-14)
+  // Token is a parsed login token.
+  11  type Token struct {
+  12  	UserID  string
+  13  	Expires int64 // unix seconds
+  14  }
+
+auth#Parse (func, auth/token.go:23-33)
+  // Parse turns "user:expiry" into a Token.
+  23  func Parse(s string) (*Token, error) {
+  24  	parts := strings.Split(s, ":")
+  25  	if len(parts) != 2 {
+  26  		return nil, ErrMalformed
+  27  	}
+  28  	exp, err := strconv.ParseInt(parts[1], 10, 64)
+  29  	if err != nil {
+  30  		return nil, ErrMalformed
+  31  	}
+  32  	return &Token{UserID: parts[0], Expires: exp}, nil
+  33  }
+
+auth#Store  interface  auth/store.go:4  type Store interface  // Store looks up tokens by user ID.
+auth#MemStore  struct  auth/store.go:9  type MemStore struct  // MemStore is an in-memory Store, used in tests and demos.
+auth#ErrMalformed  var  auth/token.go:17  var ErrMalformed error  // ErrMalformed is returned for badly formed token strings.
+db#DBStore  struct  db/store.go:6  type DBStore struct  // DBStore keeps tokens in a database table.
+auth#ErrNotFound  var  auth/token.go:20  var ErrNotFound error  // ErrNotFound is returned when a token is not stored.
+auth#MemStore.Get  method  auth/store.go:13  func (m *MemStore) Get(id string) (*Token, error)
+db#DBStore.Get  method  db/store.go:12  func (d *DBStore) Get(id string) (*auth.Token, error)
+api#Server.HandleLogin  method  api/handler.go:15  func (s *Server) HandleLogin(raw string) (string, error)  // HandleLogin checks a raw token and returns the stored user ID.
+db#New  func  db/store.go:10  func New() *DBStore
+
+$ compass explore -budget 90 "expired token"
+explore: expired token
+
+auth#Token.Valid (method, auth/token.go:36-38)
+  // Valid reports whether the token has not expired.
+  36  func (t *Token) Valid(now int64) bool {
+  37  	return now < t.Expires
+  38  }
+
+auth#Token  struct  auth/token.go:11  type Token struct  // Token is a parsed login token.
+  … 10 more
+
+$ compass explore "zzzzzz"
+explore: zzzzzz
+  none

@@ -3,10 +3,16 @@ package store
 // SchemaVersion is written to meta.schema_version. Write rebuilds an index whatever version it finds, dropping
 // and recreating the tables in place (never the file); a reader that finds another number must ask for a rebuild.
 // There are no migrations, because the index is a cache. Bump it with any change to the tables or indexes.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
-// tables creates every table; indexes adds their indexes once the rows are in. There are no foreign keys: an edge may point at an ID that has no row (docs/design.md § Design rules). Text columns
-// hold empty strings rather than NULL. uses has no key: identical rows are allowed, one per occurrence.
+// tables creates every table; indexes adds their indexes once the rows are in. There are no foreign keys: an
+// edge may point at an ID that has no row (docs/design.md § Design rules). Text columns hold empty strings
+// rather than NULL. uses has no key: identical rows are allowed, one per occurrence.
+//
+// symbols.num exists only for symbols_fts to link to: a search document's rowid is its symbol's num. It is an
+// INTEGER PRIMARY KEY because VACUUM may renumber the implicit rowid of a table without one (decisions.md,
+// 2026-12-16). It is assigned on insert, never leaves store, and is not dumped. symbols_fts is contentless: it
+// holds the inverted index of each document's words (model.SearchDoc), not the text.
 const tables = `
 CREATE TABLE meta (
 	key   TEXT PRIMARY KEY,
@@ -27,7 +33,8 @@ CREATE TABLE files (
 	mtime INTEGER NOT NULL -- Unix nanoseconds
 );
 CREATE TABLE symbols (
-	id         TEXT PRIMARY KEY,
+	num        INTEGER PRIMARY KEY,
+	id         TEXT NOT NULL UNIQUE,
 	kind       TEXT NOT NULL,
 	name       TEXT NOT NULL,
 	parent     TEXT NOT NULL,
@@ -51,6 +58,10 @@ CREATE TABLE implements (
 	rel     TEXT NOT NULL,
 	from_id TEXT NOT NULL,
 	to_id   TEXT NOT NULL
+);
+CREATE VIRTUAL TABLE symbols_fts USING fts5(
+	name_words, path_words, signature, doc, body_words,
+	tokenize = 'porter unicode61', content = '', contentless_delete = 1
 );
 `
 

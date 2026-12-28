@@ -16,11 +16,12 @@ compass eval    indexer + query, scored on data (never on rendered text)
 
 | Package | Owns | Never |
 |---|---|---|
-| `internal/model` | Plain data types shared by everything: `SymbolID`, `Symbol`, `Use`, `PackageFacts`, kinds | logic; any `go/*` analyzer type |
+| `internal/model` | Plain data types shared by everything: `SymbolID`, `Symbol`, `Use`, `SearchDoc`, `PackageFacts`, kinds | logic; any `go/*` analyzer type |
+| `internal/words` | Splitting text into search words (`Split`) and a search text into query words (`Query`), so documents and queries split by one rule | state beyond fixed word lists |
 | `internal/load` | Wraps `go/packages`: a folder and package list in, loaded packages with a status out | extraction, storage |
 | `internal/extract` | One loaded package and the module's package set in, its `PackageFacts` out. Pure: same input, same output | reading other packages' results; I/O |
 | `internal/link` | The global pass: implements and dispatch rows across all packages | per-package facts |
-| `internal/store` | SQLite: schema, writes in place (WAL, one transaction), streamed reads (`Reader`), `Dump` | analyzer types |
+| `internal/store` | SQLite: schema, writes in place (WAL, one transaction), streamed reads (`Reader`), keyword search (`Search`), `Dump` | analyzer types |
 | `internal/indexer` | The order of the pipeline steps. The only package that knows it | query logic |
 | `internal/graph` | The `Snapshot`, built from streamed rows: symbols numbered densely, uses, implements and dispatch as CSR arrays both ways | package-level state |
 | `internal/query` | `symbol`, `callers`, `callees`, `implementations`, `explore`. Returns data | formatting text; package-level state |
@@ -38,13 +39,14 @@ rules about them are under [Other enforced rules](#other-enforced-rules).
 
 ```imports
 model       →
+words       →
 load        → model
-extract     → model, load
+extract     → model, load, words
 link        → model, load, extract
 store       → model
 indexer     → model, load, extract, link, store
 graph       → model, store
-query       → model, graph, store
+query       → model, graph, store, words
 render      → model, query
 mcpserver   → model, graph, indexer, query, render
 eval        → model, graph, indexer, query, store
@@ -54,7 +56,7 @@ cmd/compass → *
 
 Why the shape matters:
 
-- `extract` sees only `model` and `load`, so it can run on one package with no database. M3 re-runs it on the
+- `extract` sees only `model`, `load` and `words`, so it can run on one package with no database. M3 re-runs it on the
   packages that changed.
 - `indexer` is the only package that knows the step order. M3 replaces its full rebuild with a partial update;
   the pipeline's order and wiring change nowhere else. M3's stored method sets (decisions.md, 2026-12-11) are new
@@ -70,10 +72,12 @@ These keep M3 (incremental) and M4 (live snapshot swap) possible. See [docs/desi
    and `link`; `model` cannot import `go/types` (*enforced*).
 2. **Each package's facts come from that package alone** and carry it (`symbols.pkg`, `uses.owner_pkg`). `implements` and
    `dispatches_to` rows are global: their table is always rewritten whole and has no `owner_pkg`.
-3. **Rows connect by ID string, with no foreign keys.** A use may point at an ID with no symbol row.
+3. **Rows connect by ID string, with no foreign keys.** A use may point at an ID with no symbol row. The one
+   exception is inside `store`: a search document's rowid is its symbol's `num` (decisions.md, 2026-12-16).
 4. **Output is deterministic.** Rows are sorted before writing, so indexing the same code twice gives the same
-   `store.Dump` text (it leaves out the root, the time indexed and file modification times). Golden tests and
-   M3's differential test depend on it.
+   `store.Dump` text (it leaves out the root, the time indexed, file modification times and `symbols.num`, and
+   shows the search table as each document's stemmed tokens). Golden tests and M3's differential test depend on
+   it.
 5. **Queries take a `Snapshot` argument** and never read package-level state (*enforced* for `graph` and `query`).
 
 ## Other enforced rules
@@ -93,8 +97,10 @@ These keep M3 (incremental) and M4 (live snapshot swap) possible. See [docs/desi
   overridable with `--index`. This keeps it out of `git status` and out of M4's file watcher (which would
   otherwise see our own writes), and eval worktrees each get their own without copying.
 - File paths in the index are relative to the repo root, with forward slashes.
-- `meta.schema_version` is one integer in `store`. A mismatch means the tables are dropped and rebuilt, in place
-  and in one transaction; there are no migrations, because the index is a cache.
+- The tables and indexes are in `docs/generated/schema.md`, generated from `internal/store/schema.go` by
+  `make golden` and checked by a test. `meta.schema_version` is one integer in `store`. A mismatch means the
+  tables are dropped and rebuilt, in place and in one transaction; there are no migrations, because the index is
+  a cache.
 - `index.db` is updated in place in WAL mode, one transaction per write, and never deleted or renamed: readers may
   hold it open. `index.db-wal` and `index.db-shm` beside it are SQLite's.
 - Eval data: `~/Library/Caches/compass/eval/` (`repos/`, `worktrees/`, `runs/`). Task lists are checked in under

@@ -152,14 +152,25 @@ func TestReadSymbol(t *testing.T) {
 	if err := Write(path, sample()); err != nil {
 		t.Fatal(err)
 	}
-	got, ok, err := ReadSymbol(path, "example.com/m/a#I")
+	r := testReader(t, path)
+	got, ok, err := r.ReadSymbol("example.com/m/a#I")
 	if err != nil || !ok {
 		t.Fatalf("ReadSymbol: %v, found %v", err, ok)
 	}
 	if want := sample().Facts[0].Symbols[0]; got != want {
 		t.Errorf("ReadSymbol = %+v; want %+v", got, want)
 	}
-	if _, ok, err := ReadSymbol(path, "example.com/m/a#Nope"); ok || err != nil {
+	if _, ok, err := r.ReadSymbol("example.com/m/a#Nope"); ok || err != nil {
 		t.Errorf("missing symbol: found %v, err %v; want not found and no error", ok, err)
 	}
+}
+
+func testReader(t *testing.T, path string) *Reader {
+	t.Helper()
+	r, err := OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close() })
+	return r
 }

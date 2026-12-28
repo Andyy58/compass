@@ -12,9 +12,9 @@ import (
 
 // Package returns p's facts: one symbol row for every top-level function, method, type, var and const of
 // the module, every field of its named structs and every method written in its named interfaces, sorted by
-// ID; and each symbol's uses of other symbols of the module (see usesOf). inModule reports whether an import
-// path is a package of the module (load.Result.InModule); uses of symbols in packages it rejects are counted,
-// not kept. A package with no type information gives no rows.
+// ID; each symbol's uses of other symbols of the module (see usesOf); and their search documents (searchDocs).
+// inModule reports whether an import path is a package of the module (load.Result.InModule); uses of symbols
+// in packages it rejects are counted, not kept. A package with no type information gives no rows.
 func Package(p load.Package, inModule func(pkgPath string) bool) model.PackageFacts {
 	facts := model.PackageFacts{Package: p.Path}
 	if p.Pkg == nil || p.Pkg.TypesInfo == nil {
@@ -32,6 +32,7 @@ func Package(p load.Package, inModule func(pkgPath string) bool) model.PackageFa
 	slices.SortFunc(w.rows, func(a, b model.Symbol) int { return strings.Compare(string(a.ID), string(b.ID)) })
 	sortUses(w.uses)
 	facts.Symbols, facts.Uses, facts.ExternalUses = w.rows, w.uses, w.external
+	facts.Docs = searchDocs(p.Dir, w.rows)
 	return facts
 }
 

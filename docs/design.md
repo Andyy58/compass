@@ -71,8 +71,8 @@ Commands: `compass index` (1→3), `compass serve` (3→5), `compass eval` (scor
 
 1. **IDs are full-path strings** (`example.com/shop/auth#Parse`), never in-memory analyzer objects. Objects are new on every load; strings are stable.
 2. **Each package's facts come from that package alone and are labeled with it** (`symbols.pkg`, `uses.owner_pkg`). Exception: implements/dispatch facts are global.
-3. **`explore` is built in stages**: find → combine → expand → format. M1's middle two are pass-throughs.
-4. **Edges may point at IDs that have no symbol row** (no foreign keys). Rows connect by matching ID strings.
+3. **`explore` is built in stages**: prepare → find → combine → expand → finish → format. M1's combine and expand are pass-throughs.
+4. **Edges may point at IDs that have no symbol row** (no foreign keys). Rows connect by matching ID strings; the one exception is inside the database, where a search document's rowid is its symbol's `num`.
 
 ## The data
 
@@ -143,19 +143,30 @@ or declaration. Written once as `from → to`, indexed both ways so one row answ
 
 ### Search documents
 
-Only units worth reading on their own get a search document: functions, methods, structs, interfaces, vars/consts. **Fields and interface methods get none**; their names, types and comments are folded into their parent struct/interface's document. So each struct appears at most once in results, and a field match is a struct match.
+Only units worth reading on their own get a search document: functions, methods, structs, interfaces, other named types, vars/consts. **Fields and interface methods get none**; their names, types and comments are folded into their parent's document. So each struct appears at most once in results, and a field match is a struct match.
 
 | Column | Content | Starting weight |
 |---|---|---|
 | name_words | name incl. parent type, split (`HandleLogin` → `handle login`, `HTTPServer` → `http server`) | 5 |
-| path_words | package path **minus module prefix** + file base name (`auth token`) | 1 |
-| signature | declaration line | 2 |
-| doc | comment directly above; for structs/interfaces also their fields'/methods' names + comments | 3 |
+| path_words | package path **minus module prefix** + file base name, split (`auth token`) | 1 |
+| signature | declaration line, split | 2 |
+| doc | comment directly above, split; for structs/interfaces also their fields'/methods' signatures (name + type) + comments | 3 |
 | body_words | identifiers + string literals + comments inside the body, split (on punctuation, then case changes, the same for all three), lowercased, noise dropped (`err`, `nil`, single letters, digit-only words, `true`/`false`); repeats kept for now | 1 |
 
-`body_words` for a var/const = its initializer (`errors.New("token not found")` → `errors new token not found`). Structs/interfaces have none. Body words are BM25-only (M2 vectors embed real source text). The FTS table can be contentless since it's never displayed.
+`body_words` for a var/const = its initializer (`errors.New("token not found")` → `errors new token not found`). Structs/interfaces have none. Body words are BM25-only (M2 vectors embed real source text).
 
-Weights are starting points; the eval decides.
+Documents are built in `extract` with the package's other facts and stored in `symbols_fts`, an FTS5 table:
+
+- **Contentless** (`content=''`, `contentless_delete=1`): it keeps the inverted index only, a third of the size of
+  a table that also stores the text (1.9 MB against 6.1 MB on x/tools). Nothing is displayed from it; signature
+  and doc come from `symbols`, source from disk.
+- **Linked by number:** a document's rowid is `symbols.num`, an explicit `INTEGER PRIMARY KEY` (an implicit rowid
+  may be renumbered by `VACUUM`).
+- **Stemmed** (`porter unicode61`): `expired` finds `Expires`. It also merges generate / generic / general and
+  misses expiry / expired. Stemming happens at index time, so changing it rebuilds the table.
+- **Every word is kept**; stopwords are dropped from the query only, so the list can change without re-indexing.
+
+Weights and stemming are starting points; the eval decides.
 
 ## The steps
 
@@ -281,17 +292,17 @@ are dropped and counted (decisions.md, 2026-12-13).
 
 ### Step 5: Save
 
-**Build:** write everything to one SQLite file.
+**Build:** write everything to one SQLite file. The exact tables and indexes are in [generated/schema.md](generated/schema.md), generated from `store/schema.go`.
 
 | Table | One row per |
 |---|---|
 | `meta` | setting (schema version, module, root, indexed time) |
 | `packages` | package (path, name, dir, status, errors) |
 | `files` | file (path, pkg, hash, size, mtime) |
-| `symbols` | symbol |
+| `symbols` | symbol (`num`, an integer key used only inside the database, then the symbol row's fields) |
 | `uses` | use (indexes on `from_id` and `to_id`) |
 | `implements` | implements / dispatch fact (indexes on `from_id` and `to_id`) |
-| `symbols_fts` | search document (FTS5); added in Step 7 |
+| `symbols_fts` | search document (FTS5, contentless; rowid = `symbols.num`); added in Step 7 |
 
 **How it works:** open `index.db` in WAL mode → one transaction: drop the tables if it is an index (refuse a SQLite file that is not) → create them → insert everything → create the indexes → commit. Readers see the old index or the new one, never half; a failure rolls back. The file is never deleted or renamed, since readers may hold it open. Readers open it read-only and use one short read transaction per query; the two exceptions are `Dump` and the Snapshot build (`store.Reader`), which hold one for their whole run (~70 ms on x/tools, ~3.5 s at 50×) and so delay checkpoints that long. M3 updates only changed packages through the same code (`replacePackage`). See decisions.md, 2026-12-14. Driver: `modernc.org/sqlite` (pure Go). Edge columns are `from_id` / `to_id`.
 
@@ -328,15 +339,23 @@ Depth: default 1, no maximum; the walk is breadth-first and stops after the leve
 **How it works:**
 
 ```
-1. find     prepare query: lowercase, drop stopwords, join with OR
-            ("Login fails when the token is expired" → login OR fails OR token OR expired)
-            FTS5 MATCH, ORDER BY bm25(symbols_fts, <column weights>) ascending, top ~20
-2. combine  pass-through (M2: + vector results, RRF)
-3. expand   pass-through (M2: personalized PageRank over the graph)
-4. format   best-first until the token budget (~2,000 tokens) is full:
-            full source for the top few, signature + doc for the rest; grouped by file;
-            [stale] on results from files changed since indexing
+1. prepare  split like identifiers, lowercase, drop stopwords and repeats, join with OR
+            ("Login fails when the token is expired" → login OR fails OR token OR expired;
+             "HandleLogin" → handle OR login). If every word is a stopword, all are used.
+2. find     FTS5 MATCH, ORDER BY bm25(symbols_fts, <column weights>) ascending, then ID; top 20
+3. combine  pass-through (M2: + vector results, RRF)
+4. expand   pass-through (M2: personalized PageRank over the graph)
+5. finish   mark stale results; read source from disk for the top few that are not stale
+6. format   in rank order (not grouped by file) until the token budget (2,000 tokens, estimated as
+            characters ÷ 4) is full: full source for the top few, one line of signature + doc for
+            the rest, then "… N more" (just "…" if even the count cannot fit).
+            Omit the heading if it would leave no room for the count.
 ```
+
+**Freshness.** `symbol` and `explore` verify the exact bytes used for source against the indexed file hash.
+For files that need no source, matching size and known modification time are enough. Otherwise the hash
+decides, so a `touch` alone is harmless. A missing file, failed verification or hash mismatch marks the
+result `[stale]`. It keeps its indexed signature and doc and omits source because the lines may have moved.
 
 **Check:** `explore "expired token"` ranks `Token.Valid` first.
 
@@ -377,8 +396,8 @@ write per-task rows + averages + config hash
 - Hub interfaces: skip empty interfaces (decided); stdlib interfaces like `fmt.Stringer` don't count in M1
   (decided 2026-12-13: only module interfaces).
 - External callees: drop and count (M1) vs stub nodes later.
-- Token budgets, and the output of `explore` and of the MCP tools. The terminal form of the structural queries is
-  settled (decisions.md, 2026-12-14, step 6).
+- Token budgets and the output of the MCP tools. The terminal form is settled for the structural queries
+  (decisions.md, 2026-12-14, step 6) and for `explore` (2026-12-16, step 7; see `testdata/shop.queries.golden`).
 - Symbol ID edge cases: generics (`Origin()`), multiple `init` per package.
 
 ---

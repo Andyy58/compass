@@ -132,10 +132,14 @@ func dropTables(tx *sql.Tx) error {
 	return nil
 }
 
-// replacePackage replaces one package's rows with pf's: its symbols (by pkg) and its uses (by owner_pkg). It is
-// the update M3 runs, in one transaction, for each package that changed; the indexes on pkg and owner_pkg keep
-// it from scanning the tables.
+// replacePackage replaces one package's rows with pf's: its search documents (by its symbols' num), its symbols
+// (by pkg) and its uses (by owner_pkg). It is the update M3 runs, in one transaction, for each package that
+// changed; the indexes on pkg and owner_pkg keep it from scanning the tables.
 func replacePackage(tx *sql.Tx, pf model.PackageFacts) error {
+	if _, err := tx.Exec(`DELETE FROM symbols_fts WHERE rowid IN (SELECT num FROM symbols WHERE pkg = ?)`,
+		pf.Package); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM symbols WHERE pkg = ?`, pf.Package); err != nil {
 		return err
 	}
@@ -145,18 +149,42 @@ func replacePackage(tx *sql.Tx, pf model.PackageFacts) error {
 	return insertPackage(tx, pf)
 }
 
-// insertPackage inserts pf's symbols and uses.
+// insertPackage inserts pf's symbols, their search documents and pf's uses. A document's rowid is the num its
+// symbol was given; a document whose symbol is not in pf is an error.
 func insertPackage(tx *sql.Tx, pf model.PackageFacts) error {
+	nums := make(map[model.SymbolID]int64, len(pf.Symbols))
 	if len(pf.Symbols) > 0 {
-		syms, err := tx.Prepare(`INSERT INTO symbols VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		syms, err := tx.Prepare(`INSERT INTO symbols (id, kind, name, parent, pkg, file, start_line, end_line,
+			signature, doc, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
 		defer syms.Close()
 		for _, s := range pf.Symbols {
-			if _, err := syms.Exec(s.ID, s.Kind, s.Name, s.Parent, s.Pkg, s.File, s.StartLine, s.EndLine,
-				s.Signature, s.Doc, s.Hash); err != nil {
+			res, err := syms.Exec(s.ID, s.Kind, s.Name, s.Parent, s.Pkg, s.File, s.StartLine, s.EndLine,
+				s.Signature, s.Doc, s.Hash)
+			if err != nil {
 				return fmt.Errorf("symbol %s: %w", s.ID, err)
+			}
+			if nums[s.ID], err = res.LastInsertId(); err != nil {
+				return fmt.Errorf("symbol %s: %w", s.ID, err)
+			}
+		}
+	}
+	if len(pf.Docs) > 0 {
+		docs, err := tx.Prepare(`INSERT INTO symbols_fts (rowid, name_words, path_words, signature, doc,
+			body_words) VALUES (?, ?, ?, ?, ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer docs.Close()
+		for _, d := range pf.Docs {
+			num, ok := nums[d.ID]
+			if !ok {
+				return fmt.Errorf("search document %s: no symbol of that ID in package %s", d.ID, pf.Package)
+			}
+			if _, err := docs.Exec(num, d.NameWords, d.PathWords, d.Signature, d.Doc, d.BodyWords); err != nil {
+				return fmt.Errorf("search document %s: %w", d.ID, err)
 			}
 		}
 	}
